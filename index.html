@@ -9,6 +9,12 @@
 <body>
   <main class="game-shell">
     <canvas id="game-canvas" aria-label="Игровое поле"></canvas>
+    <div id="field-blur" class="field-blur" hidden></div>
+    <div class="game-controls">
+      <button id="start-button" class="game-button" type="button">Начать игру</button>
+      <button id="pause-button" class="game-button" type="button" hidden>Пауза</button>
+      <button id="resume-button" class="game-button" type="button" hidden>Продолжить игру</button>
+    </div>
   </main>
   <script defer src="src/colors.js"></script>
   <script defer src="src/shapes.js"></script>

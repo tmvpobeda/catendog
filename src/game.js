@@ -1,5 +1,11 @@
 (function () {
   const { Input } = window.Catendog;
+  const STATUSES = {
+    PENDING: 'pending',
+    PLAYING: 'playing',
+    PAUSED: 'paused',
+    FINISHED: 'finished',
+  };
   const MAX_DELTA = 0.1;
   const COLS = 11;
   const ROWS = 20;
@@ -21,6 +27,12 @@
       this.elapsed = 0;
       this.score = 0;
       this.level = 1;
+      this.status = STATUSES.PENDING;
+
+      this.startButton = document.getElementById('start-button');
+      this.pauseButton = document.getElementById('pause-button');
+      this.resumeButton = document.getElementById('resume-button');
+      this.blurOverlay = document.getElementById('field-blur');
 
       this.cols = COLS;
       this.rows = ROWS;
@@ -41,6 +53,14 @@
 
       this.frame = this.frame.bind(this);
       this.handleResize = this.handleResize.bind(this);
+      this.handleStartClick = () => this.startGame();
+      this.handlePauseClick = () => this.pauseGame();
+      this.handleResumeClick = () => this.resumeGame();
+
+      this.startButton.addEventListener('click', this.handleStartClick);
+      this.pauseButton.addEventListener('click', this.handlePauseClick);
+      this.resumeButton.addEventListener('click', this.handleResumeClick);
+      this.updateControls();
     }
 
     start() {
@@ -56,7 +76,61 @@
     destroy() {
       window.removeEventListener('resize', this.handleResize);
       window.removeEventListener('orientationchange', this.handleResize);
+      this.startButton.removeEventListener('click', this.handleStartClick);
+      this.pauseButton.removeEventListener('click', this.handlePauseClick);
+      this.resumeButton.removeEventListener('click', this.handleResumeClick);
       this.input.destroy();
+    }
+
+    startGame() {
+      if (this.status === STATUSES.PENDING || this.status === STATUSES.FINISHED) {
+        this.setStatus(STATUSES.PLAYING);
+      }
+    }
+
+    pauseGame() {
+      if (this.status === STATUSES.PLAYING) {
+        this.setStatus(STATUSES.PAUSED);
+      }
+    }
+
+    resumeGame() {
+      if (this.status === STATUSES.PAUSED) {
+        this.setStatus(STATUSES.PLAYING);
+      }
+    }
+
+    finishGame() {
+      if (this.status === STATUSES.PLAYING || this.status === STATUSES.PAUSED) {
+        this.setStatus(STATUSES.FINISHED);
+      }
+    }
+
+    setStatus(status) {
+      if (!Object.values(STATUSES).includes(status)) {
+        throw new Error(`Unknown game status: ${status}`);
+      }
+      this.status = status;
+      this.updateControls();
+    }
+
+    updateControls() {
+      this.startButton.hidden = (
+        this.status !== STATUSES.PENDING && this.status !== STATUSES.FINISHED
+      );
+      this.pauseButton.hidden = this.status !== STATUSES.PLAYING;
+      this.resumeButton.hidden = this.status !== STATUSES.PAUSED;
+      this.blurOverlay.hidden = this.status !== STATUSES.PAUSED;
+    }
+
+    updateBlurOverlay() {
+      const border = this.borderWidth;
+      this.blurOverlay.style.left = `${this.fieldX - border}px`;
+      this.blurOverlay.style.top = `${this.fieldY}px`;
+      this.blurOverlay.style.width = `${this.fieldWidth + border * 2}px`;
+      this.blurOverlay.style.height = `${this.fieldHeight + border}px`;
+      const blurRadius = Math.max(4, Math.round(this.cellSize * 0.35));
+      this.blurOverlay.style.setProperty('--field-blur-radius', `${blurRadius}px`);
     }
 
     handleResize() {
@@ -117,6 +191,8 @@
         this.statsY = margin;
         this.fieldY = Math.round((this.height - this.fieldHeight) / 2);
       }
+
+      this.updateBlurOverlay();
     }
 
     frame(now) {
@@ -129,6 +205,9 @@
     }
 
     update(delta) {
+      if (this.status !== STATUSES.PLAYING) {
+        return;
+      }
       this.elapsed += delta;
     }
 
@@ -214,5 +293,6 @@
   }
 
   window.Catendog = window.Catendog || {};
+  window.Catendog.Status = STATUSES;
   window.Catendog.Game = Game;
 })();

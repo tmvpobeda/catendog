@@ -21,10 +21,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  background-color: var(--page-bg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .game-shell {
+  position: relative;
   width: 100%;
   height: 100%;
 }
@@ -37,4 +39,59 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.field-blur {
+  position: absolute;
+  z-index: 1;
+  background-color: var(--pause-overlay);
+  -webkit-backdrop-filter: blur(var(--field-blur-radius, 10px));
+  backdrop-filter: blur(var(--field-blur-radius, 10px));
+  pointer-events: none;
+}
+
+.field-blur[hidden] {
+  display: none;
+}
+
+.game-controls {
+  position: absolute;
+  top: clamp(10px, 5vmin, 40px);
+  left: clamp(10px, 5vmin, 40px);
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+
+.game-button {
+  padding: 0.6em 1em;
+  border: 2px solid var(--button-border);
+  border-radius: 10px;
+  background-color: var(--button-bg);
+  color: var(--button-text);
+  font: inherit;
+  font-size: clamp(14px, 2.2vmin, 18px);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.game-button:hover {
+  background-color: var(--button-hover-bg);
+}
+
+.game-button:active {
+  transform: translateY(1px);
+}
+
+.game-button:focus-visible {
+  outline: 2px solid var(--button-text);
+  outline-offset: 2px;
+}
+
+.game-button[hidden] {
+  display: none;
 }
