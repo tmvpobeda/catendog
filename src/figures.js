@@ -58,11 +58,32 @@
   }
 
   function shuffleFigureColors(figure, random = Math.random) {
-    const colors = figure.cells.map((cell) => cell.color);
-    for (let index = colors.length - 1; index > 0; index -= 1) {
-      const swapIndex = Math.floor(random() * (index + 1));
-      [colors[index], colors[swapIndex]] = [colors[swapIndex], colors[index]];
+    const originalColors = figure.cells.map((cell) => cell.color);
+    if (originalColors.every((color) => color === originalColors[0])) {
+      return figure;
     }
+
+    let colors = originalColors.slice();
+    let attempts = 0;
+    do {
+      colors = originalColors.slice();
+      for (let index = colors.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(random() * (index + 1));
+        [colors[index], colors[swapIndex]] = [colors[swapIndex], colors[index]];
+      }
+      attempts += 1;
+    } while (
+      colors.every((color, index) => color === originalColors[index]) &&
+      attempts < 100
+    );
+
+    if (colors.every((color, index) => color === originalColors[index])) {
+      const differentIndex = originalColors.findIndex(
+        (color) => color !== originalColors[0],
+      );
+      [colors[0], colors[differentIndex]] = [colors[differentIndex], colors[0]];
+    }
+
     figure.cells.forEach((cell, index) => {
       cell.color = colors[index];
     });
