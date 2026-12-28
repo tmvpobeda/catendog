@@ -29,7 +29,7 @@
   const BASE_CELL_SIZE = 32;
   const BORDER_WIDTH = 4;
   const MIN_UI_SCALE = 0.7;
-  const HUD_DESIGN_HEIGHT = 216;
+  const HUD_DESIGN_HEIGHT = 288;
   const HUD_HEIGHT_FACTOR = HUD_DESIGN_HEIGHT / BASE_CELL_SIZE;
   const MIN_MARGIN = 10;
   const MAX_MARGIN = 40;
@@ -55,6 +55,7 @@
       this.level = 1;
       this.figuresInLevel = 0;
       this.totalFigures = 0;
+      this.totalClearedRows = 0;
       this.status = STATUSES.PENDING;
       this.figure = null;
       this.figureAge = 0;
@@ -165,6 +166,7 @@
       this.level = 1;
       this.figuresInLevel = 0;
       this.totalFigures = 0;
+      this.totalClearedRows = 0;
       this.elapsed = 0;
       this.tickAccumulator = 0;
       this.figure = null;
@@ -679,6 +681,7 @@
         remainingRows.unshift(Array(COLS).fill(null));
       }
       this.board = remainingRows;
+      this.totalClearedRows += rowSet.size;
       this.clearAnimation = null;
       if (this.status === STATUSES.PLAYING) {
         this.spawnFigure();
@@ -931,6 +934,14 @@
       ctx.font = `700 ${valueSize}px ${fontFamily}`;
       ctx.fillStyle = colors.level;
       ctx.fillText(String(this.level), statsX, statsY + 184 * uiScale);
+
+      ctx.font = `600 ${labelSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.textMuted;
+      ctx.fillText('РЯДЫ', statsX, statsY + 234 * uiScale);
+
+      ctx.font = `700 ${valueSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.clearedRows;
+      ctx.fillText(String(this.totalClearedRows), statsX, statsY + 256 * uiScale);
     }
   }
 
