@@ -14,6 +14,10 @@
   const MAX_LEVEL = 10;
   const FIGURES_PER_LEVEL = 10;
   const ACTIVE_CELL_ALPHA = 0.55;
+  const HORIZONTAL_ANIM_SPEED = 18;
+  const ROTATION_ANIM_DURATION = 0.07;
+  const DROP_ANIM_MIN_DURATION = 0.05;
+  const DROP_ANIM_MAX_DURATION = 0.12;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
@@ -25,6 +29,15 @@
   const MAX_MARGIN = 40;
   const MARGIN_FACTOR = 0.05;
   const PORTRAIT_GAP_FACTOR = 0.35;
+
+  function easeOutCubic(progress) {
+    const clamped = Math.min(1, Math.max(0, progress));
+    return 1 - (1 - clamped) ** 3;
+  }
+
+  function lerp(from, to, progress) {
+    return from + (to - from) * progress;
+  }
 
   class Game {
     constructor(canvas) {
@@ -43,6 +56,9 @@
       this.colorChangedRow = null;
       this.colorChangedRowScore = 0;
       this.colorAlgorithm = 'uniform';
+      this.renderCol = 0;
+      this.rotationAnimation = null;
+      this.dropAnimation = null;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -117,6 +133,9 @@
       this.locksSinceColorChange = 0;
       this.colorChangedRow = null;
       this.colorChangedRowScore = 0;
+      this.renderCol = 0;
+      this.rotationAnimation = null;
+      this.dropAnimation = null;
     }
 
     pauseGame() {
@@ -254,6 +273,9 @@
       this.figure = figure;
       this.figureAge = 0;
       this.tickAccumulator = 0;
+      this.renderCol = figure.col;
+      this.rotationAnimation = null;
+      this.dropAnimation = null;
       return true;
     }
 
@@ -289,6 +311,7 @@
       if (!this.figure) {
         return false;
       }
+      const currentVisualCells = this.getVisualCells();
       const rotatedCells = this.figure.cells.map((cell) => ({
         x: -cell.y,
         y: cell.x,
@@ -314,6 +337,11 @@
           this.figure.cells = rotatedCells;
           this.figure.col = col;
           this.figure.row = row;
+          this.rotationAnimation = {
+            fromCells: currentVisualCells,
+            elapsed: 0,
+            duration: ROTATION_ANIM_DURATION,
+          };
           return true;
         }
       }
@@ -328,6 +356,7 @@
         this.lockFigure();
         return;
       }
+      const fromRow = this.getVisualRow();
       let dropped = false;
       while (this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
         this.figure.row += 1;
@@ -335,6 +364,18 @@
       }
       if (dropped) {
         this.addScore(HARD_DROP_SCORE);
+        const distance = this.figure.row - fromRow;
+        const interval = 1 / window.Catendog.tickRates[this.level];
+        const remaining = Math.max(0.01, interval - this.tickAccumulator);
+        const duration = Math.min(
+          remaining,
+          Math.max(DROP_ANIM_MIN_DURATION, Math.min(DROP_ANIM_MAX_DURATION, distance * 0.01)),
+        );
+        this.dropAnimation = {
+          fromRow,
+          elapsed: 0,
+          duration,
+        };
       }
     }
 
@@ -458,6 +499,74 @@
       return true;
     }
 
+    getVisualCells() {
+      if (!this.figure) {
+        return [];
+      }
+      if (!this.rotationAnimation) {
+        return this.figure.cells;
+      }
+      const progress = easeOutCubic(
+        this.rotationAnimation.elapsed / this.rotationAnimation.duration,
+      );
+      return this.figure.cells.map((cell, index) => {
+        const from = this.rotationAnimation.fromCells[index];
+        return {
+          x: lerp(from.x, cell.x, progress),
+          y: lerp(from.y, cell.y, progress),
+          color: cell.color,
+        };
+      });
+    }
+
+    getVisualRow() {
+      if (!this.figure) {
+        return 0;
+      }
+      if (this.dropAnimation) {
+        const progress = easeOutCubic(
+          this.dropAnimation.elapsed / this.dropAnimation.duration,
+        );
+        return lerp(this.dropAnimation.fromRow, this.figure.row, progress);
+      }
+      const interval = 1 / window.Catendog.tickRates[this.level];
+      const canFall = this.canPlaceFigure(
+        this.figure,
+        this.figure.col,
+        this.figure.row + 1,
+      );
+      const progress = canFall ? Math.min(1, this.tickAccumulator / interval) : 0;
+      return this.figure.row + progress;
+    }
+
+    updateAnimations(delta) {
+      if (!this.figure) {
+        this.rotationAnimation = null;
+        this.dropAnimation = null;
+        return;
+      }
+
+      const columnStep = HORIZONTAL_ANIM_SPEED * delta;
+      if (this.renderCol < this.figure.col) {
+        this.renderCol = Math.min(this.figure.col, this.renderCol + columnStep);
+      } else if (this.renderCol > this.figure.col) {
+        this.renderCol = Math.max(this.figure.col, this.renderCol - columnStep);
+      }
+
+      if (this.rotationAnimation) {
+        this.rotationAnimation.elapsed += delta;
+        if (this.rotationAnimation.elapsed >= this.rotationAnimation.duration) {
+          this.rotationAnimation = null;
+        }
+      }
+      if (this.dropAnimation) {
+        this.dropAnimation.elapsed += delta;
+        if (this.dropAnimation.elapsed >= this.dropAnimation.duration) {
+          this.dropAnimation = null;
+        }
+      }
+    }
+
     resolveLockedFigure() {
       const remainingRows = [];
       let rawScore = 0;
@@ -507,6 +616,7 @@
         this.tickAccumulator -= tickInterval;
         this.processTick();
       }
+      this.updateAnimations(delta);
     }
 
     render() {
@@ -557,12 +667,11 @@
       }
 
       if (this.figure) {
-        for (const cell of this.figure.cells) {
-          this.drawCell(
-            this.figure.col + cell.x,
-            this.figure.row + cell.y,
-            cell.color,
-          );
+        const cells = this.getVisualCells();
+        const figureCol = this.renderCol;
+        const figureRow = this.getVisualRow();
+        for (const cell of cells) {
+          this.drawCell(figureCol + cell.x, figureRow + cell.y, cell.color);
         }
       }
 
