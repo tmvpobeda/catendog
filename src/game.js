@@ -7,12 +7,18 @@
     FINISHED: 'finished',
   };
   const MAX_DELTA = 0.1;
+  const HARD_DROP_LOCKOUT_SECONDS = 0.25;
+  const HARD_DROP_SCORE = 1;
+  const UNDER_PIN_SCORE = 10;
+  const MONOCHROME_ROW_SCORE = 11;
+  const MAX_LEVEL = 10;
+  const FIGURES_PER_LEVEL = 10;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
   const BORDER_WIDTH = 4;
   const MIN_UI_SCALE = 0.7;
-  const HUD_DESIGN_HEIGHT = 154;
+  const HUD_DESIGN_HEIGHT = 216;
   const HUD_HEIGHT_FACTOR = HUD_DESIGN_HEIGHT / BASE_CELL_SIZE;
   const MIN_MARGIN = 10;
   const MAX_MARGIN = 40;
@@ -27,9 +33,14 @@
       this.elapsed = 0;
       this.score = 0;
       this.level = 1;
+      this.figuresInLevel = 0;
       this.status = STATUSES.PENDING;
       this.figure = null;
+      this.figureAge = 0;
       this.tickAccumulator = 0;
+      this.locksSinceColorChange = 0;
+      this.colorChangedRow = null;
+      this.colorChangedRowScore = 0;
       this.colorAlgorithm = 'uniform';
 
       this.startButton = document.getElementById('start-button');
@@ -97,9 +108,14 @@
       this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
       this.score = 0;
       this.level = 1;
+      this.figuresInLevel = 0;
       this.elapsed = 0;
       this.tickAccumulator = 0;
       this.figure = null;
+      this.figureAge = 0;
+      this.locksSinceColorChange = 0;
+      this.colorChangedRow = null;
+      this.colorChangedRowScore = 0;
     }
 
     pauseGame() {
@@ -235,6 +251,7 @@
       }
 
       this.figure = figure;
+      this.figureAge = 0;
       this.tickAccumulator = 0;
       return true;
     }
@@ -303,15 +320,20 @@
     }
 
     hardDrop() {
-      if (!this.figure) {
+      if (!this.figure || this.figureAge < HARD_DROP_LOCKOUT_SECONDS) {
         return;
       }
       if (!this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
         this.lockFigure();
         return;
       }
+      let dropped = false;
       while (this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
         this.figure.row += 1;
+        dropped = true;
+      }
+      if (dropped) {
+        this.addScore(HARD_DROP_SCORE);
       }
     }
 
@@ -350,17 +372,120 @@
       if (!figure) {
         return;
       }
+      this.processColorChangeBeforeLock();
+      if (this.isUnderPinned(figure)) {
+        this.addScore(UNDER_PIN_SCORE);
+      }
       for (const cell of figure.cells) {
         this.board[figure.row + cell.y][figure.col + cell.x] = cell.color;
       }
       this.figure = null;
       this.resolveLockedFigure();
+      this.registerFixedFigure();
       if (this.status === STATUSES.PLAYING) {
         this.spawnFigure();
       }
     }
 
+    registerFixedFigure() {
+      this.figuresInLevel += 1;
+      if (this.figuresInLevel < this.getLevelFigureGoal()) {
+        return;
+      }
+      if (this.level < MAX_LEVEL) {
+        this.level += 1;
+      }
+      this.figuresInLevel = 0;
+    }
+
+    getLevelFigureGoal() {
+      return this.level * FIGURES_PER_LEVEL;
+    }
+
+    addScore(points) {
+      this.score += points * this.level;
+    }
+
+    isUnderPinned(figure) {
+      for (const cell of figure.cells) {
+        const row = figure.row + cell.y - 1;
+        const col = figure.col + cell.x;
+        if (row >= 0 && this.board[row][col] !== null) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    processColorChangeBeforeLock() {
+      this.colorChangedRow = null;
+      this.colorChangedRowScore = 0;
+      this.locksSinceColorChange += 1;
+      if (this.locksSinceColorChange < this.level * 2) {
+        return;
+      }
+      this.locksSinceColorChange = 0;
+      this.tryChangeRowColor();
+    }
+
+    tryChangeRowColor() {
+      const fullRows = [];
+      for (let row = ROWS - 1; row >= 0; row -= 1) {
+        const cells = this.board[row];
+        if (cells.every((cell) => cell !== null)) {
+          fullRows.push(row);
+        }
+      }
+      if (fullRows.length === 0) {
+        return false;
+      }
+
+      const rowIndex = fullRows[Math.floor(Math.random() * fullRows.length)];
+      const { COLOR_TYPES } = window.Catendog;
+      const row = this.board[rowIndex];
+      const redCount = row.filter((cell) => cell === COLOR_TYPES.RED).length;
+      const yellowCount = row.length - redCount;
+      const minority = redCount < yellowCount ? COLOR_TYPES.RED : COLOR_TYPES.YELLOW;
+      const majority = minority === COLOR_TYPES.RED ? COLOR_TYPES.YELLOW : COLOR_TYPES.RED;
+      for (let col = 0; col < COLS; col += 1) {
+        if (row[col] === minority) {
+          row[col] = majority;
+        }
+      }
+      this.colorChangedRow = row;
+      this.colorChangedRowScore = Math.max(redCount, yellowCount);
+      return true;
+    }
+
     resolveLockedFigure() {
+      const remainingRows = [];
+      let rawScore = 0;
+      for (let row = 0; row < ROWS; row += 1) {
+        const rowCells = this.board[row];
+        const firstCell = rowCells[0];
+        const isFullMonochrome = (
+          firstCell !== null && rowCells.every((cell) => cell === firstCell)
+        );
+        if (!isFullMonochrome) {
+          remainingRows.push(rowCells);
+          continue;
+        }
+        if (rowCells === this.colorChangedRow) {
+          rawScore += this.colorChangedRowScore;
+        } else {
+          rawScore += MONOCHROME_ROW_SCORE;
+        }
+      }
+
+      while (remainingRows.length < ROWS) {
+        remainingRows.unshift(Array(COLS).fill(null));
+      }
+      this.board = remainingRows;
+      this.colorChangedRow = null;
+      this.colorChangedRowScore = 0;
+      if (rawScore > 0) {
+        this.addScore(rawScore);
+      }
     }
 
     update(delta) {
@@ -370,6 +495,10 @@
       this.handleInput();
       this.elapsed += delta;
       this.tickAccumulator += delta;
+      if (this.figure) {
+        this.figureAge += delta;
+      }
+      this.handleInput();
 
       const frequency = window.Catendog.tickRates[this.level];
       const tickInterval = 1 / frequency;
@@ -439,9 +568,9 @@
       const { colors, COLOR_TYPES } = window.Catendog;
       const isRed = type === COLOR_TYPES.RED;
       if (locked) {
-        ctx.fillStyle = isRed ? colors.cellRedLocked : colors.cellYellowLocked;
-      } else {
         ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
+      } else {
+        ctx.fillStyle = isRed ? colors.cellRedPale : colors.cellYellowPale;
       }
       ctx.fillRect(
         fieldX + col * cellSize,
@@ -457,7 +586,7 @@
       const fontFamily = 'system-ui, sans-serif';
       const labelSize = 18 * uiScale;
       const scoreSize = 48 * uiScale;
-      const levelSize = 32 * uiScale;
+      const valueSize = 32 * uiScale;
 
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
@@ -472,11 +601,23 @@
 
       ctx.font = `600 ${labelSize}px ${fontFamily}`;
       ctx.fillStyle = colors.textMuted;
-      ctx.fillText('УРОВЕНЬ', statsX, statsY + 100 * uiScale);
+      ctx.fillText('ФИГУРЫ', statsX, statsY + 90 * uiScale);
 
-      ctx.font = `700 ${levelSize}px ${fontFamily}`;
+      ctx.font = `700 ${valueSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.figures;
+      ctx.fillText(
+        `${this.figuresInLevel}/${this.getLevelFigureGoal()}`,
+        statsX,
+        statsY + 112 * uiScale,
+      );
+
+      ctx.font = `600 ${labelSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.textMuted;
+      ctx.fillText('УРОВЕНЬ', statsX, statsY + 162 * uiScale);
+
+      ctx.font = `700 ${valueSize}px ${fontFamily}`;
       ctx.fillStyle = colors.level;
-      ctx.fillText(String(this.level), statsX, statsY + 122 * uiScale);
+      ctx.fillText(String(this.level), statsX, statsY + 184 * uiScale);
     }
   }
 
