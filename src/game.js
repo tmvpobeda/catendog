@@ -69,7 +69,11 @@
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
       this.resumeButton = document.getElementById('resume-button');
+      this.rulesButton = document.getElementById('rules-button');
       this.blurOverlay = document.getElementById('field-blur');
+      this.rulesPanel = document.getElementById('rules-panel');
+      this.rulesOpen = false;
+      this.statusBeforeRules = null;
 
       this.cols = COLS;
       this.rows = ROWS;
@@ -93,10 +97,12 @@
       this.handleStartClick = () => this.startGame();
       this.handlePauseClick = () => this.pauseGame();
       this.handleResumeClick = () => this.resumeGame();
+      this.handleRulesClick = () => this.toggleRules();
 
       this.startButton.addEventListener('click', this.handleStartClick);
       this.pauseButton.addEventListener('click', this.handlePauseClick);
       this.resumeButton.addEventListener('click', this.handleResumeClick);
+      this.rulesButton.addEventListener('click', this.handleRulesClick);
       this.updateControls();
     }
 
@@ -116,7 +122,31 @@
       this.startButton.removeEventListener('click', this.handleStartClick);
       this.pauseButton.removeEventListener('click', this.handlePauseClick);
       this.resumeButton.removeEventListener('click', this.handleResumeClick);
+      this.rulesButton.removeEventListener('click', this.handleRulesClick);
       this.input.destroy();
+    }
+
+    toggleRules() {
+      const opening = !this.rulesOpen;
+      this.rulesOpen = opening;
+      if (opening) {
+        this.statusBeforeRules = this.status;
+        if (this.status === STATUSES.PLAYING) {
+          this.setStatus(STATUSES.PAUSED);
+        }
+        this.rulesPanel.scrollTop = 0;
+        this.rulesPanel.focus({ preventScroll: true });
+      } else {
+        const shouldResume = (
+          this.statusBeforeRules === STATUSES.PLAYING
+          && this.status === STATUSES.PAUSED
+        );
+        this.statusBeforeRules = null;
+        if (shouldResume) {
+          this.setStatus(STATUSES.PLAYING);
+        }
+      }
+      this.updateControls();
     }
 
     startGame() {
@@ -172,12 +202,16 @@
     }
 
     updateControls() {
+      const showGameControls = !this.rulesOpen;
       this.startButton.hidden = (
-        this.status !== STATUSES.PENDING && this.status !== STATUSES.FINISHED
+        !showGameControls
+        || (this.status !== STATUSES.PENDING && this.status !== STATUSES.FINISHED)
       );
-      this.pauseButton.hidden = this.status !== STATUSES.PLAYING;
-      this.resumeButton.hidden = this.status !== STATUSES.PAUSED;
+      this.pauseButton.hidden = !showGameControls || this.status !== STATUSES.PLAYING;
+      this.resumeButton.hidden = !showGameControls || this.status !== STATUSES.PAUSED;
       this.blurOverlay.hidden = this.status !== STATUSES.PAUSED;
+      this.rulesPanel.hidden = !this.rulesOpen;
+      this.rulesButton.textContent = this.rulesOpen ? 'Закрыть правила' : 'Правила';
     }
 
     updateBlurOverlay() {
@@ -188,6 +222,16 @@
       this.blurOverlay.style.height = `${this.fieldHeight + border}px`;
       const blurRadius = Math.max(4, Math.round(this.cellSize * 0.35));
       this.blurOverlay.style.setProperty('--field-blur-radius', `${blurRadius}px`);
+    }
+
+    updateRulesPanelStyle() {
+      const { rulesPanel, fieldX, fieldY, fieldWidth, fieldHeight, cellSize } = this;
+      rulesPanel.style.left = `${fieldX}px`;
+      rulesPanel.style.top = `${fieldY}px`;
+      rulesPanel.style.width = `${fieldWidth}px`;
+      rulesPanel.style.height = `${fieldHeight}px`;
+      const fontSize = Math.max(14, Math.min(24, Math.round(cellSize * 0.6)));
+      rulesPanel.style.setProperty('--rules-font-size', `${fontSize}px`);
     }
 
     handleResize() {
@@ -250,6 +294,7 @@
       }
 
       this.updateBlurOverlay();
+      this.updateRulesPanelStyle();
     }
 
     frame(now) {

@@ -95,3 +95,51 @@ body {
 .game-button[hidden] {
   display: none;
 }
+
+.rules-panel {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: clamp(12px, 5%, 24px);
+  border: 2px solid var(--button-border);
+  border-radius: 10px;
+  background-color: var(--rules-bg);
+  color: var(--rules-text);
+  font-size: var(--rules-font-size, 18px);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  outline: none;
+}
+
+.rules-panel[hidden] {
+  display: none;
+}
+
+.rules-panel h2 {
+  margin-bottom: 0.6em;
+  font-size: 1.5em;
+  line-height: 1.2;
+}
+
+.rules-panel h3 {
+  margin: 1em 0 0.45em;
+  font-size: 1.15em;
+  line-height: 1.25;
+}
+
+.rules-panel p,
+.rules-panel ul {
+  margin-bottom: 0.7em;
+}
+
+.rules-panel ul {
+  padding-left: 1.2em;
+}
+
+.rules-panel li {
+  margin-bottom: 0.35em;
+}
