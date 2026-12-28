@@ -13,6 +13,7 @@
   const MONOCHROME_ROW_SCORE = 11;
   const MAX_LEVEL = 10;
   const FIGURES_PER_LEVEL = 10;
+  const COLOR_CHANGE_INTERVAL = 4;
   const ACTIVE_CELL_ALPHA = 0.55;
   const HORIZONTAL_ANIM_SPEED = 18;
   const ROTATION_ANIM_DURATION = 0.07;
@@ -518,7 +519,7 @@
       this.colorChangedRow = null;
       this.colorChangedRowScore = 0;
       this.locksSinceColorChange += 1;
-      if (this.locksSinceColorChange < this.level * 2) {
+      if (this.locksSinceColorChange < COLOR_CHANGE_INTERVAL) {
         return;
       }
       this.locksSinceColorChange = 0;
