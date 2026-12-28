@@ -597,7 +597,7 @@
       this.colorChangedRow = null;
       this.colorChangedRowScore = 0;
       if (rawScore > 0) {
-        this.addScore(rawScore);
+        this.addScore(rawScore * clearedRows.length);
       }
       if (clearedRows.length > 0) {
         this.startClearAnimation(clearedRows);
