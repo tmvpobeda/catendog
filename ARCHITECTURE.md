@@ -10,7 +10,7 @@
 
 Проект — браузерная игра на JavaScript без сборщика и внешних зависимостей. Страница открывается напрямую через `file://` (двойным кликом по `index.html`), без необходимости запускать веб-сервер.
 
-Скрипты подключаются как классические (`<script defer>`) в фиксированном порядке: `src/colors.js` → `src/shapes.js` → `src/tick-rates.js` → `src/figures.js` → `src/input.js` → `src/game.js` → `src/main.js`. Каждый файл оборачивается в IIFE и экспортирует свои сущности в глобальное пространство имён `window.Catendog` (`Catendog.themes`, `Catendog.colors`, `Catendog.shapes`, `Catendog.tickRates`, `Catendog.COLOR_TYPES`, `Catendog.colorAlgorithms`, `Catendog.createFigure`, `Catendog.shuffleFigureColors`, `Catendog.Status`, `Catendog.Input`, `Catendog.Game`).
+Скрипты подключаются как классические (`<script defer>`) в фиксированном порядке: `src/colors.js` → `src/shapes.js` → `src/tick-rates.js` → `src/figures.js` → `src/cell-images.js` → `src/input.js` → `src/game.js` → `src/main.js`. Каждый файл оборачивается в IIFE и экспортирует свои сущности в глобальное пространство имён `window.Catendog` (`Catendog.themes`, `Catendog.colors`, `Catendog.shapes`, `Catendog.tickRates`, `Catendog.COLOR_TYPES`, `Catendog.colorAlgorithms`, `Catendog.createFigure`, `Catendog.shuffleFigureColors`, `Catendog.cellImages`, `Catendog.Status`, `Catendog.Input`, `Catendog.Game`).
 
 ### Поток запуска
 
@@ -35,7 +35,7 @@
 - **ландшафт** (`width > height`): стакан вписывается по высоте и центрируется по горизонтали, HUD прижимается к правому верхнему углу;
 - масштаб UI `uiScale = max(cellSize / 32, 0.7)` пропорционально увеличивает шрифты HUD и толщину границ.
 
-Стакан — сетка `11×20` клеток (`COLS = 11`, `ROWS = 20`), размер клетки `Game.cellSize` вычисляется динамически, итоговые размеры — `fieldWidth`, `fieldHeight`, позиция — `fieldX`, `fieldY`. Границы стакана: левая стена, правая стена и дно толщиной `Game.borderWidth` (базово `BORDER_WIDTH = 4 px`), рисуются снаружи контента; верх открыт. Пустые клетки не имеют сетки и отображаются единой заливкой цвета `field`. Цвета не зашиты в логику отрисовки: `Game.render()` читает активную тему из `Catendog.colors` (`pageBackground`, `background`, `field`, `border`, `textMuted`, `score`, `figures`, `level`, `buttonBackground`, `buttonHoverBackground`, `buttonText`, `buttonBorder`, `pauseOverlay`, `cellRed`, `cellYellow`, `cellRedPale`, `cellYellowPale`), которая выбирается в `src/colors.js`.
+Стакан — сетка `11×20` клеток (`COLS = 11`, `ROWS = 20`), размер клетки `Game.cellSize` вычисляется динамически, итоговые размеры — `fieldWidth`, `fieldHeight`, позиция — `fieldX`, `fieldY`. Границы стакана: левая стена, правая стена и дно толщиной `Game.borderWidth` (базово `BORDER_WIDTH = 4 px`), рисуются снаружи контента; верх открыт. Пустые клетки не имеют индивидуальных рамок и отображаются единой заливкой цвета `field`; поверх поля рисуется неяркая сетка клеток цветом `grid` (`Game.render()`), чтобы границы клеток читались вокруг скруглённых SVG-изображений и при этом не мешали их восприятию. Цвета не зашиты в логику отрисовки: `Game.render()` читает активную тему из `Catendog.colors` (`pageBackground`, `background`, `field`, `grid`, `border`, `textMuted`, `score`, `figures`, `level`, `buttonBackground`, `buttonHoverBackground`, `buttonText`, `buttonBorder`, `pauseOverlay`, `cellRed`, `cellYellow`), которая выбирается в `src/colors.js`.
 
 ### Частота тактов
 
@@ -61,7 +61,7 @@
 - `Catendog.createFigure(options)` — создаёт объект фигуры `{ shapeKey, cells, col, row }`, где каждая клетка имеет вид `{ x, y, color }`; `shapeKey` можно задать явно или получить случайный шаблон, `colorAlgorithm` — имя алгоритма;
 - `Catendog.shuffleFigureColors(figure, random)` — перемешивает цвета клеток фигуры (алгоритм Фишера–Йетса), сохраняя их количество, и гарантированно меняет цветовую комбинацию: если результат совпал с исходным, перемешивание повторяется (если в фигуре только один цвет, изменить комбинацию невозможно); используется по нажатию пробела.
 
-Отрисовка клеток централизована в `Game.drawCell(col, row, type, locked)`: замёрзшие в стакане клетки (`locked = true`) типа `red`/`yellow` маппятся на насыщенные цвета темы `cellRed`/`cellYellow`, а клетки падающей активной фигуры — на бледные варианты `cellRedPale`/`cellYellowPale`. Позже именно здесь будет выбор PNG/SVG-картинки вместо цвета.
+Отрисовка клеток централизована в `Game.drawCell(col, row, type, locked)` и использует SVG-изображения из `Catendog.cellImages` (`src/cell-images.js`): тип `red` — морда собачки (`assets/dog.svg`), тип `yellow` — морда кошечки (`assets/cat.svg`), обе с прозрачным фоном. Замёрзшие клетки в стакане (`locked = true`) рисуются с полной непрозрачностью, клетки падающей фигуры — с прозрачностью `ACTIVE_CELL_ALPHA = 0.55` (бледнее). Если изображение ещё не загрузилось, используется запасная заливка `colors.cellRed`/`colors.cellYellow`.
 
 ### Игровой цикл
 
@@ -123,11 +123,14 @@ HUD (`Game.renderStats()`) выводит сверху вниз три блок�
 
 ## 2. Карта файлов
 
-- `index.html` — точка входа страницы: разметка, `<canvas>`, оверлей размытия `#field-blur`, кнопки управления и подключение классических скриптов `src/colors.js`, `src/shapes.js`, `src/tick-rates.js`, `src/figures.js`, `src/input.js`, `src/game.js`, `src/main.js` с `defer`.
+- `index.html` — точка входа страницы: разметка, `<canvas>`, оверлей размытия `#field-blur`, кнопки управления и подключение классических скриптов `src/colors.js`, `src/shapes.js`, `src/tick-rates.js`, `src/figures.js`, `src/cell-images.js`, `src/input.js`, `src/game.js`, `src/main.js` с `defer`.
+- `assets/dog.svg` — SVG морды собачки для клеток типа `red` (прозрачный фон).
+- `assets/cat.svg` — SVG морды кошечки для клеток типа `yellow` (прозрачный фон).
 - `src/colors.js` — все цветовые константы игры: темы в `Catendog.themes`, активная тема в `Catendog.colors`; комментарии на русском для удобства правки.
 - `src/shapes.js` — шаблоны фигур (`Catendog.shapes`): массивы координат клеток относительно центра фигуры.
 - `src/tick-rates.js` — мапинг уровня игрока (1–10) в частоту тактов (`Catendog.tickRates`, Гц).
 - `src/figures.js` — создание фигур по шаблонам (`Catendog.createFigure`), перемешивание цветов (`Catendog.shuffleFigureColors`), типы клеток (`Catendog.COLOR_TYPES`) и алгоритмы распределения цветов (`Catendog.colorAlgorithms`).
+- `src/cell-images.js` — загрузка SVG-изображений клеток в `Catendog.cellImages` (`red` → `assets/dog.svg`, `yellow` → `assets/cat.svg`).
 - `src/styles.css` — сброс стилей, тёмная цветовая схема, полноэкранный canvas (`100dvh`), стили кнопок управления, оверлей размытия стакана, запрет прокрутки и touch-жестов на поле.
 - `src/main.js` — точка входа JavaScript: переносит цвета активной темы в CSS-переменные, получает canvas и запускает `Game`.
 - `src/game.js` — класс `Game`: игровой цикл и правила (спавн, такты, гравитация, фиксация, управление стрелками, смена цветов, подсчёт очков, повышение уровня, game over), статусы и управление, адаптивная раскладка и `resize()` с учётом `devicePixelRatio`, `update(dt)`, `render()`, модель стакана `board` 11×20, отрисовка стакана, фигур, границ и HUD.
@@ -141,7 +144,7 @@ HUD (`Game.renderStats()`) выводит сверху вниз три блок�
 - Игровая логика и правила добавляются в `Game.update(delta)` и `Game.render()` (или в подключаемые из `src/game.js` модули).
 - Расчёт после фиксации фигуры находится в `Game.lockFigure()` / `Game.resolveLockedFigure()` (смена цвета в полном ряду перед фиксацией, начисление очков, удаление одноцветных полных рядов и повышение уровня через `registerFixedFigure()`); бонусы добавляются туда же.
 - Очистка рядов в `resolveLockedFigure()` удаляет только полностью заполненные ряды, все клетки которых одного цвета; разноцветный полный ряд остаётся.
-- Новые шаблоны фигур добавляются в `Catendog.shapes`, новые алгоритмы цветов — в `Catendog.colorAlgorithms`, замена цветов клеток на PNG/SVG — в `Game.drawCell()` и `src/colors.js`.
+- Новые шаблоны фигур добавляются в `Catendog.shapes`, новые алгоритмы цветов — в `Catendog.colorAlgorithms`; замена изображений клеток выполняется через `assets/dog.svg` / `assets/cat.svg` и `src/cell-images.js`, логика выбора изображения — в `Game.drawCell()`.
 - Новые игровые подсистемы (сущности, сцены, уровни, сохранения) размещаются отдельными файлами в `src/`, подключаются в `index.html` с `defer` до `src/main.js` и экспортируются в `window.Catendog`.
 - Ввод новый функциональности не требует: чтение состояния выполняется через `this.input` (`isDown(code)`, `wasPressed(code)`, `this.input.pointer`).
 - HTML/CSS изменяются только при необходимости новых экранов или UI-элементов поверх canvas.

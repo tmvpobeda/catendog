@@ -13,6 +13,7 @@
   const MONOCHROME_ROW_SCORE = 11;
   const MAX_LEVEL = 10;
   const FIGURES_PER_LEVEL = 10;
+  const ACTIVE_CELL_ALPHA = 0.55;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
@@ -530,6 +531,21 @@
       ctx.fillStyle = colors.field;
       ctx.fillRect(fieldX, fieldY, fieldWidth, fieldHeight);
 
+      ctx.strokeStyle = colors.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let col = 1; col < COLS; col += 1) {
+        const x = fieldX + col * this.cellSize + 0.5;
+        ctx.moveTo(x, fieldY);
+        ctx.lineTo(x, fieldY + fieldHeight);
+      }
+      for (let row = 1; row < ROWS; row += 1) {
+        const y = fieldY + row * this.cellSize + 0.5;
+        ctx.moveTo(fieldX, y);
+        ctx.lineTo(fieldX + fieldWidth, y);
+      }
+      ctx.stroke();
+
       for (let row = 0; row < board.length; row += 1) {
         for (let col = 0; col < board[row].length; col += 1) {
           const type = board[row][col];
@@ -565,19 +581,23 @@
 
     drawCell(col, row, type, locked = false) {
       const { ctx, fieldX, fieldY, cellSize } = this;
-      const { colors, COLOR_TYPES } = window.Catendog;
+      const { colors, cellImages, COLOR_TYPES } = window.Catendog;
       const isRed = type === COLOR_TYPES.RED;
-      if (locked) {
-        ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
-      } else {
-        ctx.fillStyle = isRed ? colors.cellRedPale : colors.cellYellowPale;
+      const image = isRed ? cellImages.red : cellImages.yellow;
+      const x = fieldX + col * cellSize;
+      const y = fieldY + row * cellSize;
+
+      ctx.save();
+      if (!locked) {
+        ctx.globalAlpha = ACTIVE_CELL_ALPHA;
       }
-      ctx.fillRect(
-        fieldX + col * cellSize,
-        fieldY + row * cellSize,
-        cellSize,
-        cellSize,
-      );
+      if (image.complete && image.naturalWidth > 0) {
+        ctx.drawImage(image, x, y, cellSize, cellSize);
+      } else {
+        ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
+        ctx.fillRect(x, y, cellSize, cellSize);
+      }
+      ctx.restore();
     }
 
     renderStats() {
