@@ -18,6 +18,11 @@
   const ROTATION_ANIM_DURATION = 0.07;
   const DROP_ANIM_MIN_DURATION = 0.05;
   const DROP_ANIM_MAX_DURATION = 0.12;
+  const CLEAR_SHRINK_DURATION = 0.14;
+  const CLEAR_CLOUD_DURATION = 0.12;
+  const CLEAR_FALL_DURATION = 0.12;
+  const CLEAR_FALL_STAGGER = 0.006;
+  const CLEAR_MIN_SCALE = 0.1;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
@@ -59,6 +64,7 @@
       this.renderCol = 0;
       this.rotationAnimation = null;
       this.dropAnimation = null;
+      this.clearAnimation = null;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -136,6 +142,7 @@
       this.renderCol = 0;
       this.rotationAnimation = null;
       this.dropAnimation = null;
+      this.clearAnimation = null;
     }
 
     pauseGame() {
@@ -424,7 +431,7 @@
       this.figure = null;
       this.resolveLockedFigure();
       this.registerFixedFigure();
-      if (this.status === STATUSES.PLAYING) {
+      if (this.status === STATUSES.PLAYING && !this.clearAnimation) {
         this.spawnFigure();
       }
     }
@@ -568,7 +575,7 @@
     }
 
     resolveLockedFigure() {
-      const remainingRows = [];
+      const clearedRows = [];
       let rawScore = 0;
       for (let row = 0; row < ROWS; row += 1) {
         const rowCells = this.board[row];
@@ -577,9 +584,9 @@
           firstCell !== null && rowCells.every((cell) => cell === firstCell)
         );
         if (!isFullMonochrome) {
-          remainingRows.push(rowCells);
           continue;
         }
+        clearedRows.push(row);
         if (rowCells === this.colorChangedRow) {
           rawScore += this.colorChangedRowScore;
         } else {
@@ -587,14 +594,45 @@
         }
       }
 
-      while (remainingRows.length < ROWS) {
-        remainingRows.unshift(Array(COLS).fill(null));
-      }
-      this.board = remainingRows;
       this.colorChangedRow = null;
       this.colorChangedRowScore = 0;
       if (rawScore > 0) {
         this.addScore(rawScore);
+      }
+      if (clearedRows.length > 0) {
+        this.startClearAnimation(clearedRows);
+      }
+    }
+
+    startClearAnimation(clearedRows) {
+      const fallDelay = (ROWS - 1) * CLEAR_FALL_STAGGER;
+      this.clearAnimation = {
+        rows: clearedRows,
+        rowSet: new Set(clearedRows),
+        elapsed: 0,
+        totalDuration: (
+          CLEAR_SHRINK_DURATION
+          + CLEAR_CLOUD_DURATION
+          + fallDelay
+          + CLEAR_FALL_DURATION
+        ),
+      };
+    }
+
+    updateClearAnimation(delta) {
+      this.clearAnimation.elapsed += delta;
+      if (this.clearAnimation.elapsed < this.clearAnimation.totalDuration) {
+        return;
+      }
+      const { rowSet } = this.clearAnimation;
+      const remainingRows = this.board.filter((_, row) => !rowSet.has(row));
+      while (remainingRows.length < ROWS) {
+        remainingRows.unshift(Array(COLS).fill(null));
+      }
+      this.board = remainingRows;
+      this.clearAnimation = null;
+      if (this.status === STATUSES.PLAYING) {
+        this.spawnFigure();
       }
     }
 
@@ -602,7 +640,10 @@
       if (this.status !== STATUSES.PLAYING) {
         return;
       }
-      this.handleInput();
+      if (this.clearAnimation) {
+        this.updateClearAnimation(delta);
+        return;
+      }
       this.elapsed += delta;
       this.tickAccumulator += delta;
       if (this.figure) {
@@ -657,12 +698,17 @@
       ctx.stroke();
 
       for (let row = 0; row < board.length; row += 1) {
+        if (this.clearAnimation && this.clearAnimation.rowSet.has(row)) {
+          this.renderClearingRow(row);
+          continue;
+        }
+        const fallOffset = this.getRowFallOffset(row);
         for (let col = 0; col < board[row].length; col += 1) {
           const type = board[row][col];
           if (type === null) {
             continue;
           }
-          this.drawCell(col, row, type, true);
+          this.drawCell(col, row + fallOffset, type, true);
         }
       }
 
@@ -688,23 +734,116 @@
       this.renderStats();
     }
 
-    drawCell(col, row, type, locked = false) {
+    getRowFallOffset(row) {
+      const animation = this.clearAnimation;
+      if (!animation) {
+        return 0;
+      }
+      const shift = animation.rows.filter((clearedRow) => clearedRow > row).length;
+      if (shift === 0) {
+        return 0;
+      }
+      const delay = (ROWS - 1 - row) * CLEAR_FALL_STAGGER;
+      const fallElapsed = (
+        animation.elapsed - CLEAR_SHRINK_DURATION - CLEAR_CLOUD_DURATION - delay
+      );
+      if (fallElapsed <= 0) {
+        return 0;
+      }
+      return shift * easeOutCubic(fallElapsed / CLEAR_FALL_DURATION);
+    }
+
+    renderClearingRow(row) {
+      const { ctx, fieldX, board } = this;
+      const animation = this.clearAnimation;
+      const rowCells = board[row];
+      const rowCenterY = this.fieldY + (row + 0.5) * this.cellSize;
+
+      if (animation.elapsed < CLEAR_SHRINK_DURATION) {
+        const shrinkProgress = easeOutCubic(
+          animation.elapsed / CLEAR_SHRINK_DURATION,
+        );
+        const scale = lerp(1, CLEAR_MIN_SCALE, shrinkProgress);
+        for (let col = 0; col < COLS; col += 1) {
+          const type = rowCells[col];
+          if (type === null) {
+            continue;
+          }
+          this.drawCell(col, row, type, true, scale);
+        }
+        return;
+      }
+
+      const cloudElapsed = animation.elapsed - CLEAR_SHRINK_DURATION;
+      if (cloudElapsed < CLEAR_CLOUD_DURATION) {
+        const cloudProgress = cloudElapsed / CLEAR_CLOUD_DURATION;
+        const cloudX = lerp(
+          fieldX - this.cellSize,
+          fieldX + this.fieldWidth + this.cellSize,
+          cloudProgress,
+        );
+        for (let col = 0; col < COLS; col += 1) {
+          const type = rowCells[col];
+          if (type === null) {
+            continue;
+          }
+          const cellCenterX = fieldX + (col + 0.5) * this.cellSize;
+          if (cellCenterX > cloudX) {
+            this.drawCell(col, row, type, true, CLEAR_MIN_SCALE);
+          }
+        }
+        this.drawCloud(cloudX, rowCenterY);
+      }
+    }
+
+    drawCloud(x, y) {
+      const { ctx } = this;
+      const { colors } = window.Catendog;
+      const size = this.cellSize;
+      const puffs = [
+        [0, 0, 0.52],
+        [-0.45, 0.12, 0.36],
+        [0.45, 0.1, 0.38],
+        [-0.85, 0.2, 0.26],
+        [0.85, 0.22, 0.28],
+        [-0.2, -0.28, 0.3],
+        [0.22, -0.25, 0.28],
+      ];
+
+      ctx.fillStyle = colors.clearCloud;
+      ctx.beginPath();
+      for (const [offsetX, offsetY, radius] of puffs) {
+        const puffX = x + offsetX * size;
+        const puffY = y + offsetY * size;
+        const puffRadius = radius * size;
+        ctx.moveTo(puffX + puffRadius, puffY);
+        ctx.arc(puffX, puffY, puffRadius, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+
+    drawCell(col, row, type, locked = false, scale = 1) {
       const { ctx, fieldX, fieldY, cellSize } = this;
       const { colors, cellImages, COLOR_TYPES } = window.Catendog;
       const isRed = type === COLOR_TYPES.RED;
       const image = isRed ? cellImages.red : cellImages.yellow;
-      const x = fieldX + col * cellSize;
-      const y = fieldY + row * cellSize;
+      const size = cellSize * scale;
+      const x = fieldX + (col + 0.5) * cellSize - size / 2;
+      const y = fieldY + (row + 0.5) * cellSize - size / 2;
+
+      if (size <= 0) {
+        return;
+      }
 
       ctx.save();
       if (!locked) {
         ctx.globalAlpha = ACTIVE_CELL_ALPHA;
       }
       if (image.complete && image.naturalWidth > 0) {
-        ctx.drawImage(image, x, y, cellSize, cellSize);
+        ctx.drawImage(image, x, y, size, size);
       } else {
         ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
-        ctx.fillRect(x, y, cellSize, cellSize);
+        ctx.fillRect(x, y, size, size);
       }
       ctx.restore();
     }
