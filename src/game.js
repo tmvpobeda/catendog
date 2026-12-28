@@ -929,19 +929,19 @@
 
       ctx.font = `600 ${labelSize}px ${fontFamily}`;
       ctx.fillStyle = colors.textMuted;
-      ctx.fillText('УРОВЕНЬ', statsX, statsY + 162 * uiScale);
-
-      ctx.font = `700 ${valueSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.level;
-      ctx.fillText(String(this.level), statsX, statsY + 184 * uiScale);
-
-      ctx.font = `600 ${labelSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.textMuted;
-      ctx.fillText('РЯДЫ', statsX, statsY + 234 * uiScale);
+      ctx.fillText('РЯДЫ', statsX, statsY + 162 * uiScale);
 
       ctx.font = `700 ${valueSize}px ${fontFamily}`;
       ctx.fillStyle = colors.clearedRows;
-      ctx.fillText(String(this.totalClearedRows), statsX, statsY + 256 * uiScale);
+      ctx.fillText(String(this.totalClearedRows), statsX, statsY + 184 * uiScale);
+
+      ctx.font = `600 ${labelSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.textMuted;
+      ctx.fillText('УРОВЕНЬ', statsX, statsY + 234 * uiScale);
+
+      ctx.font = `700 ${valueSize}px ${fontFamily}`;
+      ctx.fillStyle = colors.level;
+      ctx.fillText(String(this.level), statsX, statsY + 256 * uiScale);
     }
   }
 
