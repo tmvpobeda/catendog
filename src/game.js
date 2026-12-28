@@ -28,6 +28,9 @@
       this.score = 0;
       this.level = 1;
       this.status = STATUSES.PENDING;
+      this.figure = null;
+      this.tickAccumulator = 0;
+      this.colorAlgorithm = 'uniform';
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -84,8 +87,19 @@
 
     startGame() {
       if (this.status === STATUSES.PENDING || this.status === STATUSES.FINISHED) {
+        this.resetGame();
         this.setStatus(STATUSES.PLAYING);
+        this.spawnFigure();
       }
+    }
+
+    resetGame() {
+      this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      this.score = 0;
+      this.level = 1;
+      this.elapsed = 0;
+      this.tickAccumulator = 0;
+      this.figure = null;
     }
 
     pauseGame() {
@@ -204,11 +218,165 @@
       requestAnimationFrame(this.frame);
     }
 
+    spawnFigure() {
+      const figure = window.Catendog.createFigure({
+        colorAlgorithm: this.colorAlgorithm,
+      });
+      const minX = Math.min(...figure.cells.map((cell) => cell.x));
+      const maxX = Math.max(...figure.cells.map((cell) => cell.x));
+      const minY = Math.min(...figure.cells.map((cell) => cell.y));
+      figure.col = Math.floor((COLS - (maxX - minX + 1)) / 2) - minX;
+      figure.row = -minY;
+
+      if (!this.canPlaceFigure(figure, figure.col, figure.row)) {
+        this.figure = null;
+        this.finishGame();
+        return false;
+      }
+
+      this.figure = figure;
+      this.tickAccumulator = 0;
+      return true;
+    }
+
+    canPlaceFigure(figure, col, row) {
+      for (const cell of figure.cells) {
+        const boardCol = col + cell.x;
+        const boardRow = row + cell.y;
+        if (boardCol < 0 || boardCol >= COLS || boardRow < 0 || boardRow >= ROWS) {
+          return false;
+        }
+        if (this.board[boardRow][boardCol] !== null) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    moveFigure(dx, dy) {
+      if (!this.figure) {
+        return false;
+      }
+      const col = this.figure.col + dx;
+      const row = this.figure.row + dy;
+      if (!this.canPlaceFigure(this.figure, col, row)) {
+        return false;
+      }
+      this.figure.col = col;
+      this.figure.row = row;
+      return true;
+    }
+
+    rotateFigure() {
+      if (!this.figure) {
+        return false;
+      }
+      const rotatedCells = this.figure.cells.map((cell) => ({
+        x: -cell.y,
+        y: cell.x,
+        color: cell.color,
+      }));
+      const candidate = { ...this.figure, cells: rotatedCells };
+      const offsets = [
+        [0, 0],
+        [-1, 0],
+        [1, 0],
+        [-2, 0],
+        [2, 0],
+        [0, -1],
+        [0, 1],
+        [0, -2],
+        [0, 2],
+      ];
+
+      for (const [offsetX, offsetY] of offsets) {
+        const col = this.figure.col + offsetX;
+        const row = this.figure.row + offsetY;
+        if (this.canPlaceFigure(candidate, col, row)) {
+          this.figure.cells = rotatedCells;
+          this.figure.col = col;
+          this.figure.row = row;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    hardDrop() {
+      if (!this.figure) {
+        return;
+      }
+      if (!this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
+        this.lockFigure();
+        return;
+      }
+      while (this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
+        this.figure.row += 1;
+      }
+    }
+
+    handleInput() {
+      if (this.input.wasPressed('ArrowLeft')) {
+        this.moveFigure(-1, 0);
+      }
+      if (this.input.wasPressed('ArrowRight')) {
+        this.moveFigure(1, 0);
+      }
+      if (this.input.wasPressed('ArrowUp')) {
+        this.rotateFigure();
+      }
+      if (this.input.wasPressed('ArrowDown')) {
+        this.hardDrop();
+      }
+      if (this.input.wasPressed('Space') && this.figure) {
+        window.Catendog.shuffleFigureColors(this.figure);
+      }
+    }
+
+    processTick() {
+      if (!this.figure) {
+        this.spawnFigure();
+        return;
+      }
+      if (this.canPlaceFigure(this.figure, this.figure.col, this.figure.row + 1)) {
+        this.figure.row += 1;
+      } else {
+        this.lockFigure();
+      }
+    }
+
+    lockFigure() {
+      const { figure } = this;
+      if (!figure) {
+        return;
+      }
+      for (const cell of figure.cells) {
+        this.board[figure.row + cell.y][figure.col + cell.x] = cell.color;
+      }
+      this.figure = null;
+      this.resolveLockedFigure();
+      if (this.status === STATUSES.PLAYING) {
+        this.spawnFigure();
+      }
+    }
+
+    resolveLockedFigure() {
+    }
+
     update(delta) {
       if (this.status !== STATUSES.PLAYING) {
         return;
       }
+      this.handleInput();
       this.elapsed += delta;
+      this.tickAccumulator += delta;
+
+      const frequency = window.Catendog.tickRates[this.level];
+      const tickInterval = 1 / frequency;
+      while (this.tickAccumulator >= tickInterval && this.status === STATUSES.PLAYING) {
+        this.tickAccumulator -= tickInterval;
+        this.processTick();
+      }
     }
 
     render() {
@@ -221,7 +389,6 @@
         fieldWidth,
         fieldHeight,
         borderWidth,
-        cellSize,
         board,
       } = this;
       const { colors } = window.Catendog;
@@ -236,16 +403,20 @@
 
       for (let row = 0; row < board.length; row += 1) {
         for (let col = 0; col < board[row].length; col += 1) {
-          const color = board[row][col];
-          if (color === null) {
+          const type = board[row][col];
+          if (type === null) {
             continue;
           }
-          ctx.fillStyle = color;
-          ctx.fillRect(
-            fieldX + col * cellSize,
-            fieldY + row * cellSize,
-            cellSize,
-            cellSize,
+          this.drawCell(col, row, type, true);
+        }
+      }
+
+      if (this.figure) {
+        for (const cell of this.figure.cells) {
+          this.drawCell(
+            this.figure.col + cell.x,
+            this.figure.row + cell.y,
+            cell.color,
           );
         }
       }
@@ -261,6 +432,23 @@
       );
 
       this.renderStats();
+    }
+
+    drawCell(col, row, type, locked = false) {
+      const { ctx, fieldX, fieldY, cellSize } = this;
+      const { colors, COLOR_TYPES } = window.Catendog;
+      const isRed = type === COLOR_TYPES.RED;
+      if (locked) {
+        ctx.fillStyle = isRed ? colors.cellRedLocked : colors.cellYellowLocked;
+      } else {
+        ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
+      }
+      ctx.fillRect(
+        fieldX + col * cellSize,
+        fieldY + row * cellSize,
+        cellSize,
+        cellSize,
+      );
     }
 
     renderStats() {
