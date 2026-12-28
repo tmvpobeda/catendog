@@ -53,6 +53,7 @@
       this.score = 0;
       this.level = 1;
       this.figuresInLevel = 0;
+      this.totalFigures = 0;
       this.status = STATUSES.PENDING;
       this.figure = null;
       this.figureAge = 0;
@@ -162,6 +163,7 @@
       this.score = 0;
       this.level = 1;
       this.figuresInLevel = 0;
+      this.totalFigures = 0;
       this.elapsed = 0;
       this.tickAccumulator = 0;
       this.figure = null;
@@ -483,6 +485,7 @@
 
     registerFixedFigure() {
       this.figuresInLevel += 1;
+      this.totalFigures += 1;
       if (this.figuresInLevel < this.getLevelFigureGoal()) {
         return;
       }
@@ -918,11 +921,7 @@
 
       ctx.font = `700 ${valueSize}px ${fontFamily}`;
       ctx.fillStyle = colors.figures;
-      ctx.fillText(
-        `${this.figuresInLevel}/${this.getLevelFigureGoal()}`,
-        statsX,
-        statsY + 112 * uiScale,
-      );
+      ctx.fillText(String(this.totalFigures), statsX, statsY + 112 * uiScale);
 
       ctx.font = `600 ${labelSize}px ${fontFamily}`;
       ctx.fillStyle = colors.textMuted;
