@@ -123,6 +123,19 @@
       this.pointer.justReleased = false;
     }
 
+    reset() {
+      this.keys.clear();
+      this.justPressed.clear();
+      this.pointer.down = false;
+      this.pointer.justPressed = false;
+      this.pointer.justReleased = false;
+      this.pointer.pointerId = null;
+      this.pointer.startX = 0;
+      this.pointer.startY = 0;
+      this.pointer.deltaX = 0;
+      this.pointer.deltaY = 0;
+    }
+
     destroy() {
       window.removeEventListener('keydown', this.handleKeyDown);
       window.removeEventListener('keyup', this.handleKeyUp);
