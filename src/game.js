@@ -29,6 +29,7 @@
   const CLEAR_MIN_SCALE = 0.1;
   const FIELD_SHIFT_INTERVAL = 4;
   const FIELD_SHIFT_ANIM_DURATION = 0.22;
+  const MAX_DPR = 2;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
@@ -103,6 +104,33 @@
       this.statsX = 0;
       this.statsY = 0;
 
+      this.loopRunning = false;
+      this.animationFrameId = null;
+      this.renderRequestId = null;
+      this.inFrame = false;
+
+      this.redSprite = null;
+      this.yellowSprite = null;
+      this.spritePixelSize = 0;
+      this.backgroundLayer = null;
+      this.backgroundLayerKey = '';
+      this.hudLayer = null;
+      this.hudLayerKey = '';
+      this.hudRegion = null;
+      this.rowNumberLayers = null;
+      this.baseSceneLayer = null;
+      this.baseSceneDirty = true;
+      this.lastFigureBounds = null;
+      this.cellImages = window.Catendog.cellImages || {};
+      this.handleCellImageLoad = () => {
+        this.invalidateSprites();
+        this.invalidateBaseScene();
+        this.requestRender();
+      };
+      for (const image of Object.values(this.cellImages)) {
+        image.addEventListener('load', this.handleCellImageLoad);
+      }
+
       this.frame = this.frame.bind(this);
       this.handleResize = this.handleResize.bind(this);
       this.handleStartClick = () => this.startGame();
@@ -121,20 +149,109 @@
       window.addEventListener('resize', this.handleResize);
       window.addEventListener('orientationchange', this.handleResize);
       this.resize();
-      this.lastTime = performance.now();
-      this.update(0);
       this.render();
-      requestAnimationFrame(this.frame);
+      if (this.status === STATUSES.PLAYING) {
+        this.startLoop();
+      }
+    }
+
+    startLoop() {
+      if (this.loopRunning) {
+        return;
+      }
+      if (this.renderRequestId !== null) {
+        cancelAnimationFrame(this.renderRequestId);
+        this.renderRequestId = null;
+      }
+      this.input.reset();
+      this.loopRunning = true;
+      this.lastTime = performance.now();
+      this.animationFrameId = requestAnimationFrame(this.frame);
+    }
+
+    stopLoop() {
+      this.loopRunning = false;
+      if (this.animationFrameId !== null) {
+        cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
+      }
+      this.input.reset();
+    }
+
+    requestRender() {
+      if (this.loopRunning || this.inFrame || this.renderRequestId !== null) {
+        return;
+      }
+      this.renderRequestId = requestAnimationFrame(() => {
+        this.renderRequestId = null;
+        if (!this.loopRunning) {
+          this.render();
+        }
+      });
     }
 
     destroy() {
+      this.stopLoop();
+      if (this.renderRequestId !== null) {
+        cancelAnimationFrame(this.renderRequestId);
+        this.renderRequestId = null;
+      }
       window.removeEventListener('resize', this.handleResize);
       window.removeEventListener('orientationchange', this.handleResize);
       this.startButton.removeEventListener('click', this.handleStartClick);
       this.pauseButton.removeEventListener('click', this.handlePauseClick);
       this.resumeButton.removeEventListener('click', this.handleResumeClick);
       this.rulesButton.removeEventListener('click', this.handleRulesClick);
+      for (const image of Object.values(this.cellImages)) {
+        image.removeEventListener('load', this.handleCellImageLoad);
+      }
       this.input.destroy();
+    }
+
+    invalidateSprites() {
+      this.redSprite = null;
+      this.yellowSprite = null;
+      this.spritePixelSize = 0;
+    }
+
+    invalidateBaseScene() {
+      this.baseSceneDirty = true;
+      this.baseSceneLayer = null;
+      this.lastFigureBounds = null;
+    }
+
+    ensureSprites() {
+      const pixelSize = Math.max(1, Math.round(this.cellSize * this.dpr));
+      if (
+        this.redSprite
+        && this.yellowSprite
+        && this.spritePixelSize === pixelSize
+      ) {
+        return;
+      }
+      const { COLOR_TYPES } = window.Catendog;
+      const redImage = this.cellImages[COLOR_TYPES.RED];
+      const yellowImage = this.cellImages[COLOR_TYPES.YELLOW];
+      if (
+        !redImage
+        || !yellowImage
+        || !redImage.complete
+        || redImage.naturalWidth <= 0
+        || !yellowImage.complete
+        || yellowImage.naturalWidth <= 0
+      ) {
+        return;
+      }
+      const makeSprite = (image) => {
+        const sprite = document.createElement('canvas');
+        sprite.width = pixelSize;
+        sprite.height = pixelSize;
+        sprite.getContext('2d').drawImage(image, 0, 0, pixelSize, pixelSize);
+        return sprite;
+      };
+      this.redSprite = makeSprite(redImage);
+      this.yellowSprite = makeSprite(yellowImage);
+      this.spritePixelSize = pixelSize;
     }
 
     toggleRules() {
@@ -189,6 +306,7 @@
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
       this.pointerGesture = null;
+      this.invalidateBaseScene();
     }
 
     pauseGame() {
@@ -215,6 +333,12 @@
       }
       this.status = status;
       this.updateControls();
+      if (status === STATUSES.PLAYING) {
+        this.startLoop();
+      } else {
+        this.stopLoop();
+        this.requestRender();
+      }
     }
 
     updateControls() {
@@ -252,11 +376,12 @@
 
     handleResize() {
       this.resize();
+      this.requestRender();
     }
 
     resize() {
       const rect = this.canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       this.width = Math.max(1, rect.width);
       this.height = Math.max(1, rect.height);
       this.dpr = dpr;
@@ -311,15 +436,27 @@
 
       this.updateBlurOverlay();
       this.updateRulesPanelStyle();
+      this.invalidateSprites();
+      this.invalidateBaseScene();
     }
 
     frame(now) {
+      if (!this.loopRunning) {
+        return;
+      }
+      this.animationFrameId = null;
+      this.inFrame = true;
       const delta = Math.min((now - this.lastTime) / 1000, MAX_DELTA);
       this.lastTime = now;
       this.update(delta);
       this.render();
       this.input.endFrame();
-      requestAnimationFrame(this.frame);
+      this.inFrame = false;
+      if (this.loopRunning && this.status === STATUSES.PLAYING) {
+        this.animationFrameId = requestAnimationFrame(this.frame);
+      } else {
+        this.loopRunning = false;
+      }
     }
 
     spawnFigure() {
@@ -345,6 +482,7 @@
       this.rotationAnimation = null;
       this.dropAnimation = null;
       this.pointerGesture = null;
+      this.lastFigureBounds = null;
       return true;
     }
 
@@ -551,6 +689,7 @@
       this.figure = null;
       this.resolveLockedFigure();
       this.registerFixedFigure();
+      this.invalidateBaseScene();
       if (this.status === STATUSES.PLAYING && !this.clearAnimation) {
         this.afterFigureResolved();
       }
@@ -559,6 +698,7 @@
     registerFixedFigure() {
       this.figuresInLevel += 1;
       this.totalFigures += 1;
+      this.invalidateBaseScene();
       if (this.figuresInLevel < this.getLevelFigureGoal()) {
         return;
       }
@@ -574,6 +714,7 @@
 
     addScore(points) {
       this.score += points * this.level;
+      this.invalidateBaseScene();
     }
 
     isUnderPinned(figure) {
@@ -624,6 +765,7 @@
       }
       this.colorChangedRow = row;
       this.colorChangedRowScore = Math.max(redCount, yellowCount);
+      this.invalidateBaseScene();
       return true;
     }
 
@@ -753,6 +895,7 @@
       this.board = remainingRows;
       this.totalClearedRows += rowSet.size;
       this.clearAnimation = null;
+      this.invalidateBaseScene();
       if (this.status === STATUSES.PLAYING) {
         this.afterFigureResolved();
       }
@@ -785,28 +928,11 @@
       return null;
     }
 
-    hasHiddenContent() {
-      return this.hiddenRows.some((row) => row.some((cell) => cell !== null));
-    }
-
-    trimHiddenRows() {
-      while (
-        this.hiddenRows.length > 0
-        && this.hiddenRows[this.hiddenRows.length - 1].every((cell) => cell === null)
-      ) {
-        this.hiddenRows.pop();
-      }
-    }
-
     hasBottomBorder() {
       if (this.hiddenRows.length > 0) {
         return false;
       }
-      if (
-        this.fieldShiftAnimation
-        && this.fieldShiftAnimation.direction > 0
-        && this.board[ROWS - 1].some((cell) => cell !== null)
-      ) {
+      if (this.fieldShiftAnimation && this.fieldShiftAnimation.direction > 0) {
         return false;
       }
       return true;
@@ -820,7 +946,7 @@
       if (topRow <= ROWS / 2) {
         return 1;
       }
-      if (topRow >= (ROWS * 3) / 4 && this.hasHiddenContent()) {
+      if (topRow >= (ROWS * 3) / 4 && this.hiddenRows.length > 0) {
         return -1;
       }
       return 0;
@@ -845,8 +971,8 @@
           broughtUp || Array(COLS).fill(null),
         ];
       }
-      this.trimHiddenRows();
       this.fieldShiftAnimation = null;
+      this.invalidateBaseScene();
       if (this.status === STATUSES.PLAYING) {
         this.spawnFigure();
       }
@@ -891,41 +1017,47 @@
     }
 
     render() {
+      if (this.clearAnimation || this.fieldShiftAnimation) {
+        this.renderDynamicScene();
+        this.lastFigureBounds = null;
+        return;
+      }
+
+      this.ensureBaseScene();
+      const currentBounds = this.figure ? this.getFigureBounds() : null;
+      if (this.figure && currentBounds && this.lastFigureBounds) {
+        this.restoreBaseRegion(
+          this.unionBounds(this.lastFigureBounds, currentBounds),
+        );
+        this.lastFigureBounds = currentBounds;
+        return;
+      }
+
+      this.drawBaseScene();
+      if (this.figure) {
+        this.drawActiveFigure(this.ctx);
+        this.lastFigureBounds = currentBounds;
+      } else {
+        this.lastFigureBounds = null;
+      }
+    }
+
+    renderDynamicScene() {
       const {
         ctx,
-        width,
-        height,
         fieldX,
         fieldY,
         fieldWidth,
         fieldHeight,
-        borderWidth,
         board,
       } = this;
-      const { colors } = window.Catendog;
 
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.ensureBackgroundLayer();
+      ctx.drawImage(this.backgroundLayer, 0, 0);
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-      ctx.fillStyle = colors.background;
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.fillStyle = colors.field;
-      ctx.fillRect(fieldX, fieldY, fieldWidth, fieldHeight);
-
-      ctx.strokeStyle = colors.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let col = 1; col < COLS; col += 1) {
-        const x = fieldX + col * this.cellSize + 0.5;
-        ctx.moveTo(x, fieldY);
-        ctx.lineTo(x, fieldY + fieldHeight);
-      }
-      for (let row = 1; row < ROWS; row += 1) {
-        const y = fieldY + row * this.cellSize + 0.5;
-        ctx.moveTo(fieldX, y);
-        ctx.lineTo(fieldX + fieldWidth, y);
-      }
-      ctx.stroke();
+      this.ensureSprites();
 
       ctx.save();
       ctx.beginPath();
@@ -944,7 +1076,7 @@
           if (type === null) {
             continue;
           }
-          this.drawCell(col, row + fallOffset, type, true);
+          this.drawCellTo(ctx, col, row + fallOffset, type, true);
         }
       }
 
@@ -958,24 +1090,107 @@
         for (let col = 0; col < COLS; col += 1) {
           const type = hiddenRow[col];
           if (type !== null) {
-            this.drawCell(col, hiddenOffset, type, true);
+            this.drawCellTo(ctx, col, hiddenOffset, type, true);
           }
         }
       }
 
-      if (this.figure) {
-        const cells = this.getVisualCells();
-        const figureCol = this.renderCol;
-        const figureRow = this.getVisualRow();
-        for (const cell of cells) {
-          this.drawCell(figureCol + cell.x, figureRow + cell.y, cell.color);
+      this.drawActiveFigure(ctx);
+      ctx.restore();
+
+      this.drawFieldBorder(ctx);
+      this.renderRowNumbers();
+      this.renderHudLayer();
+    }
+
+    ensureBaseScene() {
+      if (!this.baseSceneDirty && this.baseSceneLayer) {
+        return;
+      }
+      this.ensureBackgroundLayer();
+      this.ensureSprites();
+      this.ensureRowNumberLayers();
+      this.ensureHudLayer();
+
+      const layer = document.createElement('canvas');
+      layer.width = Math.max(1, Math.round(this.width * this.dpr));
+      layer.height = Math.max(1, Math.round(this.height * this.dpr));
+      const layerCtx = layer.getContext('2d');
+
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.drawImage(this.backgroundLayer, 0, 0);
+      layerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      for (let row = 0; row < ROWS; row += 1) {
+        for (let col = 0; col < COLS; col += 1) {
+          const type = this.board[row][col];
+          if (type !== null) {
+            this.drawCellTo(layerCtx, col, row, type, true);
+          }
         }
       }
 
-      ctx.restore();
+      this.drawFieldBorder(layerCtx);
 
+      const rowLayers = this.rowNumberLayers;
+      if (rowLayers.left) {
+        layerCtx.drawImage(
+          rowLayers.left.canvas,
+          rowLayers.left.x,
+          rowLayers.left.y,
+          rowLayers.left.width,
+          rowLayers.left.height,
+        );
+      }
+      if (rowLayers.right) {
+        layerCtx.drawImage(
+          rowLayers.right.canvas,
+          rowLayers.right.x,
+          rowLayers.right.y,
+          rowLayers.right.width,
+          rowLayers.right.height,
+        );
+      }
+
+      const region = this.hudRegion;
+      layerCtx.drawImage(
+        this.hudLayer,
+        region.x,
+        region.y,
+        region.width,
+        region.height,
+      );
+
+      this.baseSceneLayer = layer;
+      this.baseSceneDirty = false;
+      this.lastFigureBounds = null;
+    }
+
+    drawBaseScene() {
+      const { ctx } = this;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.baseSceneLayer, 0, 0);
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+
+    drawActiveFigure(ctx) {
+      if (!this.figure) {
+        return;
+      }
+      const cells = this.getVisualCells();
+      const figureCol = this.renderCol;
+      const figureRow = this.getVisualRow();
+      for (const cell of cells) {
+        this.drawCellTo(ctx, figureCol + cell.x, figureRow + cell.y, cell.color);
+      }
+    }
+
+    drawFieldBorder(ctx) {
+      const { fieldX, fieldY, fieldWidth, fieldHeight, borderWidth } = this;
+      const { colors } = window.Catendog;
       const bottomBorderVisible = this.hasBottomBorder();
       const wallHeight = fieldHeight + (bottomBorderVisible ? borderWidth : 0);
+
       ctx.fillStyle = colors.border;
       ctx.fillRect(fieldX - borderWidth, fieldY, borderWidth, wallHeight);
       ctx.fillRect(fieldX + fieldWidth, fieldY, borderWidth, wallHeight);
@@ -987,8 +1202,282 @@
           borderWidth,
         );
       }
+    }
 
-      this.renderStats();
+    getFigureBounds() {
+      if (!this.figure) {
+        return null;
+      }
+      const cells = this.getVisualCells();
+      if (cells.length === 0) {
+        return null;
+      }
+      const figureCol = this.renderCol;
+      const figureRow = this.getVisualRow();
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const cell of cells) {
+        const col = figureCol + cell.x;
+        const row = figureRow + cell.y;
+        if (col < minX) minX = col;
+        if (col > maxX) maxX = col;
+        if (row < minY) minY = row;
+        if (row > maxY) maxY = row;
+      }
+      const padding = 2;
+      return {
+        x: this.fieldX + minX * this.cellSize - padding,
+        y: this.fieldY + minY * this.cellSize - padding,
+        width: (maxX - minX + 1) * this.cellSize + padding * 2,
+        height: (maxY - minY + 1) * this.cellSize + padding * 2,
+      };
+    }
+
+    unionBounds(a, b) {
+      const x = Math.min(a.x, b.x);
+      const y = Math.min(a.y, b.y);
+      const right = Math.max(a.x + a.width, b.x + b.width);
+      const bottom = Math.max(a.y + a.height, b.y + b.height);
+      return {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+      };
+    }
+
+    restoreBaseRegion(rect) {
+      const { ctx, dpr } = this;
+      const x0 = Math.max(0, Math.floor(rect.x * dpr));
+      const y0 = Math.max(0, Math.floor(rect.y * dpr));
+      const x1 = Math.min(this.canvas.width, Math.ceil((rect.x + rect.width) * dpr));
+      const y1 = Math.min(this.canvas.height, Math.ceil((rect.y + rect.height) * dpr));
+      const width = x1 - x0;
+      const height = y1 - y0;
+      if (width <= 0 || height <= 0) {
+        return;
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(
+        this.baseSceneLayer,
+        x0,
+        y0,
+        width,
+        height,
+        x0,
+        y0,
+        width,
+        height,
+      );
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0 / dpr, y0 / dpr, width / dpr, height / dpr);
+      ctx.clip();
+      this.drawActiveFigure(ctx);
+      ctx.restore();
+    }
+
+    ensureBackgroundLayer() {
+      const { colors } = window.Catendog;
+      const key = [
+        this.width,
+        this.height,
+        this.dpr,
+        this.cellSize,
+        this.fieldX,
+        this.fieldY,
+        this.fieldWidth,
+        this.fieldHeight,
+        colors.background,
+        colors.field,
+        colors.grid,
+      ].join('|');
+      if (this.backgroundLayer && this.backgroundLayerKey === key) {
+        return;
+      }
+
+      const layer = document.createElement('canvas');
+      layer.width = Math.max(1, Math.round(this.width * this.dpr));
+      layer.height = Math.max(1, Math.round(this.height * this.dpr));
+      const layerCtx = layer.getContext('2d');
+      layerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      layerCtx.fillStyle = colors.background;
+      layerCtx.fillRect(0, 0, this.width, this.height);
+
+      layerCtx.fillStyle = colors.field;
+      layerCtx.fillRect(
+        this.fieldX,
+        this.fieldY,
+        this.fieldWidth,
+        this.fieldHeight,
+      );
+
+      layerCtx.strokeStyle = colors.grid;
+      layerCtx.lineWidth = 1;
+      layerCtx.beginPath();
+      for (let col = 1; col < COLS; col += 1) {
+        const x = this.fieldX + col * this.cellSize + 0.5;
+        layerCtx.moveTo(x, this.fieldY);
+        layerCtx.lineTo(x, this.fieldY + this.fieldHeight);
+      }
+      for (let row = 1; row < ROWS; row += 1) {
+        const y = this.fieldY + row * this.cellSize + 0.5;
+        layerCtx.moveTo(this.fieldX, y);
+        layerCtx.lineTo(this.fieldX + this.fieldWidth, y);
+      }
+      layerCtx.stroke();
+
+      this.backgroundLayer = layer;
+      this.backgroundLayerKey = key;
+    }
+
+    ensureRowNumberLayers() {
+      const {
+        width,
+        fieldX,
+        fieldY,
+        fieldHeight,
+        fieldWidth,
+        borderWidth,
+        cellSize,
+        dpr,
+      } = this;
+      const { colors } = window.Catendog;
+      const hiddenCount = this.hiddenRows.length;
+      const fontSize = Math.max(10, Math.min(20, Math.round(cellSize * 0.45)));
+      const key = [
+        hiddenCount,
+        width,
+        fieldX,
+        fieldY,
+        fieldHeight,
+        fieldWidth,
+        borderWidth,
+        cellSize,
+        dpr,
+        fontSize,
+        colors.rowNumber,
+      ].join('|');
+      if (this.rowNumberLayers && this.rowNumberLayers.key === key) {
+        return;
+      }
+
+      const gap = Math.max(4, Math.round(cellSize * 0.16));
+      const leftX = fieldX - borderWidth - gap;
+      const rightX = fieldX + fieldWidth + borderWidth + gap;
+      const regionTop = fieldY;
+      const regionHeight = fieldHeight;
+
+      const makeLayer = (regionX, regionWidth, align, textX) => {
+        if (regionWidth <= 0) {
+          return null;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(regionWidth * dpr));
+        canvas.height = Math.max(1, Math.round(regionHeight * dpr));
+        const layerCtx = canvas.getContext('2d');
+        layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        layerCtx.font = `600 ${fontSize}px system-ui, sans-serif`;
+        layerCtx.fillStyle = colors.rowNumber;
+        layerCtx.textBaseline = 'middle';
+        layerCtx.textAlign = align;
+        for (let row = 0; row < ROWS; row += 1) {
+          const y = fieldY + (row + 0.5) * cellSize - regionTop;
+          layerCtx.fillText(
+            String(hiddenCount + ROWS - row),
+            textX - regionX,
+            y,
+          );
+        }
+        return {
+          canvas,
+          x: regionX,
+          y: regionTop,
+          width: regionWidth,
+          height: regionHeight,
+        };
+      };
+
+      const leftRegionWidth = Math.max(0, Math.floor(fieldX - borderWidth));
+      const rightRegionX = Math.ceil(fieldX + fieldWidth + borderWidth);
+      const rightRegionWidth = Math.max(0, Math.floor(width - rightRegionX));
+      this.rowNumberLayers = {
+        key,
+        left: makeLayer(0, leftRegionWidth, 'right', leftX),
+        right: makeLayer(rightRegionX, rightRegionWidth, 'left', rightX),
+      };
+    }
+
+    renderRowNumbers() {
+      const { ctx, width, fieldX, fieldY, fieldHeight, fieldWidth, borderWidth } = this;
+      const { colors } = window.Catendog;
+      const fontSize = Math.max(10, Math.min(20, Math.round(this.cellSize * 0.45)));
+      const gap = Math.max(4, Math.round(this.cellSize * 0.16));
+      const leftX = fieldX - borderWidth - gap;
+      const rightX = fieldX + fieldWidth + borderWidth + gap;
+      const hiddenCount = this.hiddenRows.length;
+
+      if (!this.clearAnimation && !this.fieldShiftAnimation) {
+        this.ensureRowNumberLayers();
+        const { left, right } = this.rowNumberLayers;
+        if (left) {
+          ctx.drawImage(left.canvas, left.x, left.y, left.width, left.height);
+        }
+        if (right) {
+          ctx.drawImage(right.canvas, right.x, right.y, right.width, right.height);
+        }
+        return;
+      }
+
+      const labels = [];
+
+      if (this.fieldShiftAnimation) {
+        const offset = this.getFieldShiftOffset();
+        for (let row = 0; row < ROWS; row += 1) {
+          labels.push({ row: row + offset, value: hiddenCount + ROWS - row });
+        }
+        if (this.fieldShiftAnimation.direction > 0) {
+          labels.push({ row: -1 + offset, value: hiddenCount + ROWS + 1 });
+        } else {
+          labels.push({ row: ROWS + offset, value: hiddenCount });
+        }
+      } else if (this.clearAnimation) {
+        for (let row = 0; row < ROWS; row += 1) {
+          if (this.clearAnimation.rowSet.has(row)) {
+            continue;
+          }
+          const shift = this.clearAnimation.rows.filter((clearedRow) => clearedRow > row).length;
+          labels.push({
+            row: row + this.getRowFallOffset(row),
+            value: hiddenCount + ROWS - (row + shift),
+          });
+        }
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, fieldY, width, fieldHeight);
+      ctx.clip();
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      ctx.fillStyle = colors.rowNumber;
+      ctx.textBaseline = 'middle';
+
+      ctx.textAlign = 'right';
+      for (const label of labels) {
+        const y = fieldY + (label.row + 0.5) * this.cellSize;
+        ctx.fillText(String(label.value), leftX, y);
+      }
+      ctx.textAlign = 'left';
+      for (const label of labels) {
+        const y = fieldY + (label.row + 0.5) * this.cellSize;
+        ctx.fillText(String(label.value), rightX, y);
+      }
+      ctx.restore();
     }
 
     getRowFallOffset(row) {
@@ -1080,73 +1569,138 @@
     }
 
     drawCell(col, row, type, locked = false, scale = 1) {
-      const { ctx, fieldX, fieldY, cellSize } = this;
+      this.drawCellTo(this.ctx, col, row, type, locked, scale);
+    }
+
+    drawCellTo(ctx, col, row, type, locked = false, scale = 1) {
+      const { fieldX, fieldY, cellSize } = this;
       const { colors, cellImages, COLOR_TYPES } = window.Catendog;
       const isRed = type === COLOR_TYPES.RED;
-      const image = isRed ? cellImages.red : cellImages.yellow;
       const size = cellSize * scale;
-      const x = fieldX + (col + 0.5) * cellSize - size / 2;
-      const y = fieldY + (row + 0.5) * cellSize - size / 2;
-
       if (size <= 0) {
         return;
       }
+      const x = fieldX + (col + 0.5) * cellSize - size / 2;
+      const y = fieldY + (row + 0.5) * cellSize - size / 2;
+      const sprite = isRed ? this.redSprite : this.yellowSprite;
 
-      ctx.save();
-      if (!locked) {
-        ctx.globalAlpha = ACTIVE_CELL_ALPHA;
-      }
-      if (image.complete && image.naturalWidth > 0) {
-        ctx.drawImage(image, x, y, size, size);
+      ctx.globalAlpha = locked ? 1 : ACTIVE_CELL_ALPHA;
+      if (sprite) {
+        ctx.drawImage(sprite, x, y, size, size);
       } else {
-        ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
-        ctx.fillRect(x, y, size, size);
+        const image = isRed ? cellImages.red : cellImages.yellow;
+        if (image.complete && image.naturalWidth > 0) {
+          ctx.drawImage(image, x, y, size, size);
+        } else {
+          ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
+          ctx.fillRect(x, y, size, size);
+        }
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
 
-    renderStats() {
-      const { ctx, statsX, statsY, uiScale } = this;
+    getStatsEntries() {
       const { colors } = window.Catendog;
+      const { uiScale } = this;
       const fontFamily = 'system-ui, sans-serif';
       const labelSize = 18 * uiScale;
-      const scoreSize = 48 * uiScale;
-      const valueSize = 32 * uiScale;
+      const labelFont = `600 ${labelSize}px ${fontFamily}`;
+      const scoreFont = `700 ${48 * uiScale}px ${fontFamily}`;
+      const valueFont = `700 ${32 * uiScale}px ${fontFamily}`;
+
+      return [
+        { text: 'ОЧКИ', font: labelFont, color: colors.textMuted, offsetY: 0 },
+        { text: String(this.score), font: scoreFont, color: colors.score, offsetY: 22 * uiScale },
+        { text: 'ФИГУРЫ', font: labelFont, color: colors.textMuted, offsetY: 90 * uiScale },
+        { text: String(this.totalFigures), font: valueFont, color: colors.figures, offsetY: 112 * uiScale },
+        { text: 'РЯДЫ', font: labelFont, color: colors.textMuted, offsetY: 162 * uiScale },
+        { text: String(this.totalClearedRows), font: valueFont, color: colors.clearedRows, offsetY: 184 * uiScale },
+        { text: 'УРОВЕНЬ', font: labelFont, color: colors.textMuted, offsetY: 234 * uiScale },
+        { text: String(this.level), font: valueFont, color: colors.level, offsetY: 256 * uiScale },
+      ];
+    }
+
+    drawStats(ctx, offsetX = 0, offsetY = 0) {
+      const baseX = this.statsX + offsetX;
+      const baseY = this.statsY + offsetY;
 
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
+      for (const entry of this.getStatsEntries()) {
+        ctx.font = entry.font;
+        ctx.fillStyle = entry.color;
+        ctx.fillText(entry.text, baseX, baseY + entry.offsetY);
+      }
+    }
 
-      ctx.font = `600 ${labelSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.textMuted;
-      ctx.fillText('ОЧКИ', statsX, statsY);
+    ensureHudLayer() {
+      const entries = this.getStatsEntries();
+      const key = [
+        this.statsX,
+        this.statsY,
+        this.uiScale,
+        this.dpr,
+        this.width,
+        this.height,
+        ...entries.map(
+          (entry) => `${entry.text}\u0001${entry.font}\u0001${entry.color}\u0001${entry.offsetY}`,
+        ),
+      ].join('|');
+      if (this.hudLayer && this.hudLayerKey === key) {
+        return;
+      }
 
-      ctx.font = `700 ${scoreSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.score;
-      ctx.fillText(String(this.score), statsX, statsY + 22 * uiScale);
+      let maxWidth = 0;
+      for (const entry of entries) {
+        this.ctx.font = entry.font;
+        const width = this.ctx.measureText(entry.text).width;
+        if (width > maxWidth) {
+          maxWidth = width;
+        }
+      }
 
-      ctx.font = `600 ${labelSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.textMuted;
-      ctx.fillText('ФИГУРЫ', statsX, statsY + 90 * uiScale);
+      const pad = Math.ceil(4 * this.uiScale);
+      const regionLeft = Math.max(0, Math.floor(this.statsX - maxWidth - pad));
+      const regionTop = Math.max(0, Math.floor(this.statsY - pad));
+      const regionRight = Math.min(this.width, Math.ceil(this.statsX + pad));
+      const regionBottom = Math.min(
+        this.height,
+        Math.ceil(this.statsY + HUD_DESIGN_HEIGHT * this.uiScale + pad),
+      );
+      const regionWidth = Math.max(1, regionRight - regionLeft);
+      const regionHeight = Math.max(1, regionBottom - regionTop);
 
-      ctx.font = `700 ${valueSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.figures;
-      ctx.fillText(String(this.totalFigures), statsX, statsY + 112 * uiScale);
+      const layer = document.createElement('canvas');
+      layer.width = Math.max(1, Math.round(regionWidth * this.dpr));
+      layer.height = Math.max(1, Math.round(regionHeight * this.dpr));
+      const layerCtx = layer.getContext('2d');
+      layerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.drawStats(layerCtx, -regionLeft, -regionTop);
 
-      ctx.font = `600 ${labelSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.textMuted;
-      ctx.fillText('РЯДЫ', statsX, statsY + 162 * uiScale);
+      this.hudLayer = layer;
+      this.hudLayerKey = key;
+      this.hudRegion = {
+        x: regionLeft,
+        y: regionTop,
+        width: regionWidth,
+        height: regionHeight,
+      };
+    }
 
-      ctx.font = `700 ${valueSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.clearedRows;
-      ctx.fillText(String(this.totalClearedRows), statsX, statsY + 184 * uiScale);
+    renderHudLayer() {
+      this.ensureHudLayer();
+      const region = this.hudRegion;
+      this.ctx.drawImage(
+        this.hudLayer,
+        region.x,
+        region.y,
+        region.width,
+        region.height,
+      );
+    }
 
-      ctx.font = `600 ${labelSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.textMuted;
-      ctx.fillText('УРОВЕНЬ', statsX, statsY + 234 * uiScale);
-
-      ctx.font = `700 ${valueSize}px ${fontFamily}`;
-      ctx.fillStyle = colors.level;
-      ctx.fillText(String(this.level), statsX, statsY + 256 * uiScale);
+    renderStats() {
+      this.drawStats(this.ctx, 0, 0);
     }
   }
 
