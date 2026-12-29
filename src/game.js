@@ -22,10 +22,6 @@
   const GESTURE_STEP_FACTOR = 0.7;
   const GESTURE_SWIPE_FACTOR = 1.2;
   const GESTURE_MIN_SWIPE_DISTANCE = 28;
-  const TAP_MAX_DISTANCE_FACTOR = 0.4;
-  const TAP_MIN_DISTANCE = 12;
-  const TAP_MAX_DURATION_MS = 300;
-  const DOUBLE_TAP_DELAY_MS = 300;
   const CLEAR_SHRINK_DURATION = 0.14;
   const CLEAR_CLOUD_DURATION = 0.12;
   const CLEAR_FALL_DURATION = 0.12;
@@ -76,7 +72,6 @@
       this.dropAnimation = null;
       this.clearAnimation = null;
       this.pointerGesture = null;
-      this.lastTapTime = 0;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -188,7 +183,6 @@
       this.dropAnimation = null;
       this.clearAnimation = null;
       this.pointerGesture = null;
-      this.lastTapTime = 0;
     }
 
     pauseGame() {
@@ -345,7 +339,6 @@
       this.rotationAnimation = null;
       this.dropAnimation = null;
       this.pointerGesture = null;
-      this.lastTapTime = 0;
       return true;
     }
 
@@ -462,9 +455,6 @@
       if (this.input.wasPressed('ArrowDown')) {
         this.hardDrop();
       }
-      if (this.input.wasPressed('Space') && this.figure) {
-        window.Catendog.shuffleFigureColors(this.figure);
-      }
       this.handleGestures();
     }
 
@@ -479,10 +469,7 @@
           startX: pointer.x,
           startY: pointer.y,
           anchorX: pointer.x,
-          anchorY: pointer.y,
           verticalUsed: false,
-          moved: false,
-          tapCandidate: true,
         };
       }
 
@@ -510,7 +497,6 @@
           && Math.abs(totalDy) > Math.abs(totalDx)
         ) {
           gesture.verticalUsed = true;
-          gesture.tapCandidate = false;
           if (totalDy < 0) {
             this.rotateFigure();
           } else {
@@ -522,42 +508,12 @@
             const direction = Math.sign(offsetX);
             this.moveFigure(direction, 0);
             gesture.anchorX += direction * stepDistance;
-            gesture.moved = true;
-            gesture.tapCandidate = false;
             offsetX = pointer.x - gesture.anchorX;
           }
         }
       }
 
       if (pointer.justReleased) {
-        const distance = Math.hypot(
-          pointer.x - gesture.startX,
-          pointer.y - gesture.startY,
-        );
-        const tapDistance = Math.max(
-          this.cellSize * TAP_MAX_DISTANCE_FACTOR,
-          TAP_MIN_DISTANCE,
-        );
-        const isTap = (
-          gesture.tapCandidate
-          && !gesture.verticalUsed
-          && !gesture.moved
-          && distance <= tapDistance
-          && pointer.duration <= TAP_MAX_DURATION_MS
-        );
-        if (isTap) {
-          const now = performance.now();
-          if (this.lastTapTime && now - this.lastTapTime <= DOUBLE_TAP_DELAY_MS) {
-            if (this.figure) {
-              window.Catendog.shuffleFigureColors(this.figure);
-            }
-            this.lastTapTime = 0;
-          } else {
-            this.lastTapTime = now;
-          }
-        } else {
-          this.lastTapTime = 0;
-        }
         this.pointerGesture = null;
       }
     }

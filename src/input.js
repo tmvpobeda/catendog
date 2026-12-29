@@ -15,8 +15,6 @@
         justPressed: false,
         justReleased: false,
         pointerId: null,
-        startTime: 0,
-        duration: 0,
       };
 
       this.handleKeyDown = (event) => {
@@ -60,8 +58,6 @@
         this.pointer.startY = this.pointer.y;
         this.pointer.deltaX = 0;
         this.pointer.deltaY = 0;
-        this.pointer.startTime = performance.now();
-        this.pointer.duration = 0;
       };
       this.handlePointerUp = (event) => {
         if (!this.pointer.down) {
@@ -78,7 +74,6 @@
         this.pointer.justReleased = true;
         this.pointer.deltaX = this.pointer.x - this.pointer.startX;
         this.pointer.deltaY = this.pointer.y - this.pointer.startY;
-        this.pointer.duration = performance.now() - this.pointer.startTime;
       };
       this.handlePointerCancel = (event) => {
         if (!this.pointer.down) {
@@ -92,7 +87,6 @@
         }
         this.pointer.down = false;
         this.pointer.pointerId = null;
-        this.pointer.duration = 0;
         this.pointer.justPressed = false;
       };
       this.handleContextMenu = (event) => {
