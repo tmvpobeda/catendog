@@ -785,28 +785,11 @@
       return null;
     }
 
-    hasHiddenContent() {
-      return this.hiddenRows.some((row) => row.some((cell) => cell !== null));
-    }
-
-    trimHiddenRows() {
-      while (
-        this.hiddenRows.length > 0
-        && this.hiddenRows[this.hiddenRows.length - 1].every((cell) => cell === null)
-      ) {
-        this.hiddenRows.pop();
-      }
-    }
-
     hasBottomBorder() {
       if (this.hiddenRows.length > 0) {
         return false;
       }
-      if (
-        this.fieldShiftAnimation
-        && this.fieldShiftAnimation.direction > 0
-        && this.board[ROWS - 1].some((cell) => cell !== null)
-      ) {
+      if (this.fieldShiftAnimation && this.fieldShiftAnimation.direction > 0) {
         return false;
       }
       return true;
@@ -820,7 +803,7 @@
       if (topRow <= ROWS / 2) {
         return 1;
       }
-      if (topRow >= (ROWS * 3) / 4 && this.hasHiddenContent()) {
+      if (topRow >= (ROWS * 3) / 4 && this.hiddenRows.length > 0) {
         return -1;
       }
       return 0;
@@ -845,7 +828,6 @@
           broughtUp || Array(COLS).fill(null),
         ];
       }
-      this.trimHiddenRows();
       this.fieldShiftAnimation = null;
       if (this.status === STATUSES.PLAYING) {
         this.spawnFigure();
@@ -988,7 +970,66 @@
         );
       }
 
+      this.renderRowNumbers();
       this.renderStats();
+    }
+
+    renderRowNumbers() {
+      const { ctx, width, fieldX, fieldY, fieldHeight, fieldWidth, borderWidth } = this;
+      const { colors } = window.Catendog;
+      const fontSize = Math.max(10, Math.min(20, Math.round(this.cellSize * 0.45)));
+      const gap = Math.max(4, Math.round(this.cellSize * 0.16));
+      const leftX = fieldX - borderWidth - gap;
+      const rightX = fieldX + fieldWidth + borderWidth + gap;
+      const hiddenCount = this.hiddenRows.length;
+      const labels = [];
+
+      if (this.fieldShiftAnimation) {
+        const offset = this.getFieldShiftOffset();
+        for (let row = 0; row < ROWS; row += 1) {
+          labels.push({ row: row + offset, value: hiddenCount + ROWS - row });
+        }
+        if (this.fieldShiftAnimation.direction > 0) {
+          labels.push({ row: -1 + offset, value: hiddenCount + ROWS + 1 });
+        } else {
+          labels.push({ row: ROWS + offset, value: hiddenCount });
+        }
+      } else if (this.clearAnimation) {
+        for (let row = 0; row < ROWS; row += 1) {
+          if (this.clearAnimation.rowSet.has(row)) {
+            continue;
+          }
+          const shift = this.clearAnimation.rows.filter((clearedRow) => clearedRow > row).length;
+          labels.push({
+            row: row + this.getRowFallOffset(row),
+            value: hiddenCount + ROWS - (row + shift),
+          });
+        }
+      } else {
+        for (let row = 0; row < ROWS; row += 1) {
+          labels.push({ row, value: hiddenCount + ROWS - row });
+        }
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, fieldY, width, fieldHeight);
+      ctx.clip();
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      ctx.fillStyle = colors.rowNumber;
+      ctx.textBaseline = 'middle';
+
+      ctx.textAlign = 'right';
+      for (const label of labels) {
+        const y = fieldY + (label.row + 0.5) * this.cellSize;
+        ctx.fillText(String(label.value), leftX, y);
+      }
+      ctx.textAlign = 'left';
+      for (const label of labels) {
+        const y = fieldY + (label.row + 0.5) * this.cellSize;
+        ctx.fillText(String(label.value), rightX, y);
+      }
+      ctx.restore();
     }
 
     getRowFallOffset(row) {
