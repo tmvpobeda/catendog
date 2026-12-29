@@ -137,6 +137,13 @@
       this.handlePauseClick = () => this.pauseGame();
       this.handleResumeClick = () => this.resumeGame();
       this.handleRulesClick = () => this.toggleRules();
+      this.handleVisibilityChange = () => {
+        if (document.hidden) {
+          this.pauseGame();
+        }
+      };
+      this.handleWindowBlur = () => this.pauseGame();
+      this.handlePageHide = () => this.pauseGame();
 
       this.startButton.addEventListener('click', this.handleStartClick);
       this.pauseButton.addEventListener('click', this.handlePauseClick);
@@ -148,6 +155,9 @@
     start() {
       window.addEventListener('resize', this.handleResize);
       window.addEventListener('orientationchange', this.handleResize);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      window.addEventListener('blur', this.handleWindowBlur);
+      window.addEventListener('pagehide', this.handlePageHide);
       this.resize();
       this.render();
       if (this.status === STATUSES.PLAYING) {
@@ -198,6 +208,9 @@
       }
       window.removeEventListener('resize', this.handleResize);
       window.removeEventListener('orientationchange', this.handleResize);
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      window.removeEventListener('blur', this.handleWindowBlur);
+      window.removeEventListener('pagehide', this.handlePageHide);
       this.startButton.removeEventListener('click', this.handleStartClick);
       this.pauseButton.removeEventListener('click', this.handlePauseClick);
       this.resumeButton.removeEventListener('click', this.handleResumeClick);
