@@ -187,6 +187,8 @@ HUD (`Game.renderStats()`) выводит сверху вниз три блок�
 - `pause-button` «Пауза» — видна в `playing`; клик переводит в `paused`;
 - `resume-button` «Продолжить игру» — видна в `paused`; клик возвращает в `playing`.
 
+Автопауза при неактивной вкладке/браузере: `Game.start()` подписывается на `document.visibilitychange` (`document.hidden` → `pauseGame()`), `window.blur` и `window.pagehide`. Если игра была в `playing`, она переводится в `paused` (как по кнопке «Пауза»), что останавливает рендер-цикл; при возврате пользователь возобновляет игру кнопкой «Продолжить игру». Слушатели снимаются в `Game.destroy()`.
+
 Во время паузы (`paused`) показывается DOM-оверлей `#field-blur` (`.field-blur`), позиционируемый поверх стакана в `Game.updateBlurOverlay()` по координатам `fieldX`, `fieldY`, `fieldWidth`, `fieldHeight`, `borderWidth`. Оверлей использует CSS `backdrop-filter: blur(...)` с радиусом, зависящим от размера клетки (`cellSize * 0.35`, минимум 4 px), и затемнением `pauseOverlay`, поэтому содержимое стакана не читается. Кнопки и оверлей лежат выше canvas в порядке `z-index`. `Game.update()` не меняет игровое состояние вне статуса `playing`.
 
 ### Ввод и жесты
