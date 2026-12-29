@@ -19,11 +19,16 @@
   const ROTATION_ANIM_DURATION = 0.07;
   const DROP_ANIM_MIN_DURATION = 0.05;
   const DROP_ANIM_MAX_DURATION = 0.12;
+  const GESTURE_STEP_FACTOR = 0.7;
+  const GESTURE_SWIPE_FACTOR = 1.2;
+  const GESTURE_MIN_SWIPE_DISTANCE = 28;
   const CLEAR_SHRINK_DURATION = 0.14;
   const CLEAR_CLOUD_DURATION = 0.12;
   const CLEAR_FALL_DURATION = 0.12;
   const CLEAR_FALL_STAGGER = 0.006;
   const CLEAR_MIN_SCALE = 0.1;
+  const FIELD_SHIFT_INTERVAL = 4;
+  const FIELD_SHIFT_ANIM_DURATION = 0.22;
   const COLS = 11;
   const ROWS = 20;
   const BASE_CELL_SIZE = 32;
@@ -68,6 +73,8 @@
       this.rotationAnimation = null;
       this.dropAnimation = null;
       this.clearAnimation = null;
+      this.fieldShiftAnimation = null;
+      this.pointerGesture = null;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -81,6 +88,7 @@
       this.cols = COLS;
       this.rows = ROWS;
       this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      this.hiddenRows = [];
 
       this.dpr = 1;
       this.width = 0;
@@ -162,6 +170,7 @@
 
     resetGame() {
       this.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      this.hiddenRows = [];
       this.score = 0;
       this.level = 1;
       this.figuresInLevel = 0;
@@ -178,6 +187,8 @@
       this.rotationAnimation = null;
       this.dropAnimation = null;
       this.clearAnimation = null;
+      this.fieldShiftAnimation = null;
+      this.pointerGesture = null;
     }
 
     pauseGame() {
@@ -333,6 +344,7 @@
       this.renderCol = figure.col;
       this.rotationAnimation = null;
       this.dropAnimation = null;
+      this.pointerGesture = null;
       return true;
     }
 
@@ -449,8 +461,66 @@
       if (this.input.wasPressed('ArrowDown')) {
         this.hardDrop();
       }
-      if (this.input.wasPressed('Space') && this.figure) {
-        window.Catendog.shuffleFigureColors(this.figure);
+      this.handleGestures();
+    }
+
+    handleGestures() {
+      if (!this.figure) {
+        this.pointerGesture = null;
+        return;
+      }
+      const pointer = this.input.pointer;
+      if (pointer.justPressed) {
+        this.pointerGesture = {
+          startX: pointer.x,
+          startY: pointer.y,
+          anchorX: pointer.x,
+          verticalUsed: false,
+        };
+      }
+
+      const gesture = this.pointerGesture;
+      if (!gesture) {
+        return;
+      }
+
+      const stepDistance = Math.max(
+        this.cellSize * GESTURE_STEP_FACTOR,
+        14,
+      );
+      const swipeDistance = Math.max(
+        this.cellSize * GESTURE_SWIPE_FACTOR,
+        GESTURE_MIN_SWIPE_DISTANCE,
+      );
+
+      if (pointer.down || pointer.justReleased) {
+        const totalDx = pointer.x - gesture.startX;
+        const totalDy = pointer.y - gesture.startY;
+
+        if (
+          !gesture.verticalUsed
+          && Math.abs(totalDy) >= swipeDistance
+          && Math.abs(totalDy) > Math.abs(totalDx)
+        ) {
+          gesture.verticalUsed = true;
+          if (totalDy < 0) {
+            this.rotateFigure();
+          } else {
+            this.hardDrop();
+          }
+        } else if (!gesture.verticalUsed) {
+          let offsetX = pointer.x - gesture.anchorX;
+          while (Math.abs(offsetX) >= stepDistance) {
+            const direction = Math.sign(offsetX);
+            this.moveFigure(direction, 0);
+            gesture.anchorX += direction * stepDistance;
+            offsetX = pointer.x - gesture.anchorX;
+          }
+        }
+      }
+
+      if (pointer.justReleased) {
+        this.pointerGesture = null;
       }
     }
 
@@ -482,7 +552,7 @@
       this.resolveLockedFigure();
       this.registerFixedFigure();
       if (this.status === STATUSES.PLAYING && !this.clearAnimation) {
-        this.spawnFigure();
+        this.afterFigureResolved();
       }
     }
 
@@ -684,8 +754,112 @@
       this.totalClearedRows += rowSet.size;
       this.clearAnimation = null;
       if (this.status === STATUSES.PLAYING) {
+        this.afterFigureResolved();
+      }
+    }
+
+    afterFigureResolved() {
+      if (this.status !== STATUSES.PLAYING) {
+        return;
+      }
+      if (this.totalFigures % FIELD_SHIFT_INTERVAL === 0) {
+        const direction = this.getFieldShiftDirection();
+        if (direction !== 0) {
+          this.fieldShiftAnimation = {
+            direction,
+            elapsed: 0,
+            duration: FIELD_SHIFT_ANIM_DURATION,
+          };
+          return;
+        }
+      }
+      this.spawnFigure();
+    }
+
+    getTopNonEmptyRow() {
+      for (let row = 0; row < ROWS; row += 1) {
+        if (this.board[row].some((cell) => cell !== null)) {
+          return row;
+        }
+      }
+      return null;
+    }
+
+    hasHiddenContent() {
+      return this.hiddenRows.some((row) => row.some((cell) => cell !== null));
+    }
+
+    trimHiddenRows() {
+      while (
+        this.hiddenRows.length > 0
+        && this.hiddenRows[this.hiddenRows.length - 1].every((cell) => cell === null)
+      ) {
+        this.hiddenRows.pop();
+      }
+    }
+
+    hasBottomBorder() {
+      if (this.hiddenRows.length > 0) {
+        return false;
+      }
+      if (
+        this.fieldShiftAnimation
+        && this.fieldShiftAnimation.direction > 0
+        && this.board[ROWS - 1].some((cell) => cell !== null)
+      ) {
+        return false;
+      }
+      return true;
+    }
+
+    getFieldShiftDirection() {
+      const topRow = this.getTopNonEmptyRow();
+      if (topRow === null) {
+        return 0;
+      }
+      if (topRow <= ROWS / 2) {
+        return 1;
+      }
+      if (topRow >= (ROWS * 3) / 4 && this.hasHiddenContent()) {
+        return -1;
+      }
+      return 0;
+    }
+
+    updateFieldShiftAnimation(delta) {
+      this.fieldShiftAnimation.elapsed += delta;
+      if (this.fieldShiftAnimation.elapsed < this.fieldShiftAnimation.duration) {
+        return;
+      }
+      const { direction } = this.fieldShiftAnimation;
+      if (direction > 0) {
+        this.hiddenRows.unshift(this.board[ROWS - 1]);
+        this.board = [
+          Array(COLS).fill(null),
+          ...this.board.slice(0, ROWS - 1),
+        ];
+      } else {
+        const broughtUp = this.hiddenRows.shift();
+        this.board = [
+          ...this.board.slice(1),
+          broughtUp || Array(COLS).fill(null),
+        ];
+      }
+      this.trimHiddenRows();
+      this.fieldShiftAnimation = null;
+      if (this.status === STATUSES.PLAYING) {
         this.spawnFigure();
       }
+    }
+
+    getFieldShiftOffset() {
+      if (!this.fieldShiftAnimation) {
+        return 0;
+      }
+      const progress = easeOutCubic(
+        this.fieldShiftAnimation.elapsed / this.fieldShiftAnimation.duration,
+      );
+      return this.fieldShiftAnimation.direction * progress;
     }
 
     update(delta) {
@@ -694,6 +868,10 @@
       }
       if (this.clearAnimation) {
         this.updateClearAnimation(delta);
+        return;
+      }
+      if (this.fieldShiftAnimation) {
+        this.updateFieldShiftAnimation(delta);
         return;
       }
       this.elapsed += delta;
@@ -749,18 +927,39 @@
       }
       ctx.stroke();
 
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(fieldX, fieldY, fieldWidth, fieldHeight);
+      ctx.clip();
+
+      const fieldShiftOffset = this.getFieldShiftOffset();
       for (let row = 0; row < board.length; row += 1) {
         if (this.clearAnimation && this.clearAnimation.rowSet.has(row)) {
           this.renderClearingRow(row);
           continue;
         }
-        const fallOffset = this.getRowFallOffset(row);
+        const fallOffset = this.getRowFallOffset(row) + fieldShiftOffset;
         for (let col = 0; col < board[row].length; col += 1) {
           const type = board[row][col];
           if (type === null) {
             continue;
           }
           this.drawCell(col, row + fallOffset, type, true);
+        }
+      }
+
+      if (
+        this.fieldShiftAnimation
+        && this.fieldShiftAnimation.direction < 0
+        && this.hiddenRows.length > 0
+      ) {
+        const hiddenRow = this.hiddenRows[0];
+        const hiddenOffset = ROWS + fieldShiftOffset;
+        for (let col = 0; col < COLS; col += 1) {
+          const type = hiddenRow[col];
+          if (type !== null) {
+            this.drawCell(col, hiddenOffset, type, true);
+          }
         }
       }
 
@@ -773,15 +972,21 @@
         }
       }
 
+      ctx.restore();
+
+      const bottomBorderVisible = this.hasBottomBorder();
+      const wallHeight = fieldHeight + (bottomBorderVisible ? borderWidth : 0);
       ctx.fillStyle = colors.border;
-      ctx.fillRect(fieldX - borderWidth, fieldY, borderWidth, fieldHeight + borderWidth);
-      ctx.fillRect(fieldX + fieldWidth, fieldY, borderWidth, fieldHeight + borderWidth);
-      ctx.fillRect(
-        fieldX - borderWidth,
-        fieldY + fieldHeight,
-        fieldWidth + borderWidth * 2,
-        borderWidth,
-      );
+      ctx.fillRect(fieldX - borderWidth, fieldY, borderWidth, wallHeight);
+      ctx.fillRect(fieldX + fieldWidth, fieldY, borderWidth, wallHeight);
+      if (bottomBorderVisible) {
+        ctx.fillRect(
+          fieldX - borderWidth,
+          fieldY + fieldHeight,
+          fieldWidth + borderWidth * 2,
+          borderWidth,
+        );
+      }
 
       this.renderStats();
     }
