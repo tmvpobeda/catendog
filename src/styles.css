@@ -27,8 +27,99 @@ body {
 
 .game-shell {
   position: relative;
-  width: 100%;
-  height: 100%;
+  container-type: inline-size;
+  width: min(100vw, calc(100dvh * 9 / 16));
+  max-height: 100dvh;
+  aspect-ratio: 9 / 16;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--app-bg);
+  --app-width: 390px;
+  --header-height: clamp(80px, calc(var(--app-width) * 0.25), 150px);
+  --header-pad: clamp(4px, calc(var(--app-width) * 0.02), 12px);
+}
+
+.game-header {
+  flex: 0 0 auto;
+  height: var(--header-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(3px, calc(var(--app-width) * 0.014), 8px);
+  padding: var(--header-pad);
+}
+
+.controls-block {
+  justify-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(3px, calc(var(--app-width) * 0.012), 6px);
+}
+
+.animation-slot {
+  width: calc(var(--header-height) - 2 * var(--header-pad));
+  aspect-ratio: 1 / 1;
+  justify-self: center;
+}
+
+.achievements-block {
+  justify-self: stretch;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  min-width: 0;
+}
+
+.achievements-column {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.achievement {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.achievement-label {
+  color: var(--text-muted);
+  font-size: clamp(9px, calc(var(--app-width) * 0.03), 14px);
+  font-weight: 600;
+}
+
+.achievement-value {
+  font-size: clamp(14px, calc(var(--app-width) * 0.06), 28px);
+  font-weight: 700;
+}
+
+.achievement-score {
+  color: var(--score-color);
+}
+
+.achievement-level {
+  color: var(--level-color);
+}
+
+.achievement-rows {
+  color: var(--rows-color);
+}
+
+.achievement-figures {
+  color: var(--figures-color);
+}
+
+.field-block {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .game-shell canvas {
@@ -54,29 +145,28 @@ body {
   display: none;
 }
 
-.game-controls {
-  position: absolute;
-  top: clamp(10px, 5vmin, 40px);
-  left: clamp(10px, 5vmin, 40px);
-  z-index: 2;
-  display: flex;
-  gap: 8px;
-}
-
 .game-button {
-  padding: 0.6em 1em;
+  width: 100%;
+  padding: 0.45em 0.5em;
   border: 2px solid var(--button-border);
   border-radius: 10px;
   background-color: var(--button-bg);
   color: var(--button-text);
   font: inherit;
-  font-size: clamp(14px, 2.2vmin, 18px);
+  font-size: clamp(10px, calc(var(--app-width) * 0.034), 16px);
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+@container (max-width: 300px) {
+  .game-button {
+    padding: 0.4em 0.35em;
+    font-size: 8px;
+  }
 }
 
 .game-button:hover {

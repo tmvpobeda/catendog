@@ -22,6 +22,8 @@
   const GESTURE_STEP_FACTOR = 0.7;
   const GESTURE_SWIPE_FACTOR = 1.2;
   const GESTURE_MIN_SWIPE_DISTANCE = 28;
+  const MOVE_REPEAT_DELAY = 0.25;
+  const MOVE_REPEAT_INTERVAL = 0.03;
   const CLEAR_SHRINK_DURATION = 0.14;
   const CLEAR_CLOUD_DURATION = 0.12;
   const CLEAR_FALL_DURATION = 0.12;
@@ -35,12 +37,10 @@
   const BASE_CELL_SIZE = 32;
   const BORDER_WIDTH = 4;
   const MIN_UI_SCALE = 0.7;
-  const HUD_DESIGN_HEIGHT = 288;
-  const HUD_HEIGHT_FACTOR = HUD_DESIGN_HEIGHT / BASE_CELL_SIZE;
-  const MIN_MARGIN = 10;
-  const MAX_MARGIN = 40;
-  const MARGIN_FACTOR = 0.05;
-  const PORTRAIT_GAP_FACTOR = 0.35;
+  const FIELD_VERTICAL_MARGIN_FACTOR = 0.02;
+  const MIN_FIELD_VERTICAL_MARGIN = 4;
+  const FIELD_SIDE_GUTTER_FACTOR = 0.075;
+  const MIN_FIELD_SIDE_GUTTER = 20;
 
   function easeOutCubic(progress) {
     const clamped = Math.min(1, Math.max(0, progress));
@@ -54,6 +54,7 @@
   class Game {
     constructor(canvas) {
       this.canvas = canvas;
+      this.shell = canvas.closest('.game-shell');
       this.ctx = canvas.getContext('2d');
       this.input = new Input(canvas);
       this.elapsed = 0;
@@ -76,6 +77,8 @@
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
       this.pointerGesture = null;
+      this.moveRepeatDirection = 0;
+      this.moveRepeatTimer = 0;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -83,6 +86,11 @@
       this.rulesButton = document.getElementById('rules-button');
       this.blurOverlay = document.getElementById('field-blur');
       this.rulesPanel = document.getElementById('rules-panel');
+      this.scoreValue = document.getElementById('stat-score');
+      this.levelValue = document.getElementById('stat-level');
+      this.rowsValue = document.getElementById('stat-rows');
+      this.figuresValue = document.getElementById('stat-figures');
+      this.controlsElement = this.rulesButton.parentElement;
       this.rulesOpen = false;
       this.statusBeforeRules = null;
 
@@ -101,8 +109,6 @@
       this.fieldY = 0;
       this.fieldWidth = COLS * BASE_CELL_SIZE;
       this.fieldHeight = ROWS * BASE_CELL_SIZE;
-      this.statsX = 0;
-      this.statsY = 0;
 
       this.loopRunning = false;
       this.animationFrameId = null;
@@ -114,9 +120,6 @@
       this.spritePixelSize = 0;
       this.backgroundLayer = null;
       this.backgroundLayerKey = '';
-      this.hudLayer = null;
-      this.hudLayerKey = '';
-      this.hudRegion = null;
       this.rowNumberLayers = null;
       this.baseSceneLayer = null;
       this.baseSceneDirty = true;
@@ -149,6 +152,7 @@
       this.pauseButton.addEventListener('click', this.handlePauseClick);
       this.resumeButton.addEventListener('click', this.handleResumeClick);
       this.rulesButton.addEventListener('click', this.handleRulesClick);
+      this.updateStatsDom();
       this.updateControls();
     }
 
@@ -231,6 +235,54 @@
       this.baseSceneDirty = true;
       this.baseSceneLayer = null;
       this.lastFigureBounds = null;
+      this.updateStatsDom();
+    }
+
+    updateStatsDom() {
+      if (this.scoreValue) {
+        this.scoreValue.textContent = String(this.score);
+      }
+      if (this.levelValue) {
+        this.levelValue.textContent = String(this.level);
+      }
+      if (this.rowsValue) {
+        this.rowsValue.textContent = String(this.totalClearedRows);
+      }
+      if (this.figuresValue) {
+        this.figuresValue.textContent = String(this.totalFigures);
+      }
+    }
+
+    updateControlsWidth() {
+      if (!this.controlsElement) {
+        return;
+      }
+      const buttonStyle = getComputedStyle(this.rulesButton);
+      this.ctx.font = (
+        `${buttonStyle.fontStyle} ${buttonStyle.fontWeight} `
+        + `${buttonStyle.fontSize} ${buttonStyle.fontFamily}`
+      );
+      const labels = [
+        'Начать игру',
+        'Пауза',
+        'Продолжить игру',
+        'Правила',
+        'Закрыть правила',
+      ];
+      let maxTextWidth = 0;
+      for (const label of labels) {
+        const width = this.ctx.measureText(label).width;
+        if (width > maxTextWidth) {
+          maxTextWidth = width;
+        }
+      }
+      const horizontalExtras = (
+        parseFloat(buttonStyle.paddingLeft)
+        + parseFloat(buttonStyle.paddingRight)
+        + parseFloat(buttonStyle.borderLeftWidth)
+        + parseFloat(buttonStyle.borderRightWidth)
+      );
+      this.controlsElement.style.width = `${Math.ceil(maxTextWidth + horizontalExtras)}px`;
     }
 
     ensureSprites() {
@@ -319,6 +371,8 @@
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
       this.pointerGesture = null;
+      this.moveRepeatDirection = 0;
+      this.moveRepeatTimer = 0;
       this.invalidateBaseScene();
     }
 
@@ -393,6 +447,13 @@
     }
 
     resize() {
+      if (this.shell) {
+        const shellRect = this.shell.getBoundingClientRect();
+        this.shell.style.setProperty(
+          '--app-width',
+          `${Math.max(1, shellRect.width)}px`,
+        );
+      }
       const rect = this.canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       this.width = Math.max(1, rect.width);
@@ -400,33 +461,22 @@
       this.dpr = dpr;
       this.canvas.width = Math.max(1, Math.round(this.width * dpr));
       this.canvas.height = Math.max(1, Math.round(this.height * dpr));
+      this.updateControlsWidth();
       this.computeLayout();
     }
 
     computeLayout() {
-      const margin = Math.min(
-        MAX_MARGIN,
-        Math.max(MIN_MARGIN, Math.round(Math.min(this.width, this.height) * MARGIN_FACTOR)),
+      const verticalMargin = Math.max(
+        MIN_FIELD_VERTICAL_MARGIN,
+        Math.round(this.height * FIELD_VERTICAL_MARGIN_FACTOR),
       );
-      const gap = Math.max(8, Math.round(margin * PORTRAIT_GAP_FACTOR));
-      const portrait = this.height >= this.width;
-
-      let cellSize;
-      if (portrait) {
-        const byWidth = (this.width - margin * 2) / COLS;
-        let byHeight = (this.height - margin * 2 - gap) / (ROWS + HUD_HEIGHT_FACTOR);
-        if (byHeight / BASE_CELL_SIZE < MIN_UI_SCALE) {
-          byHeight = (
-            this.height - margin * 2 - gap - HUD_DESIGN_HEIGHT * MIN_UI_SCALE
-          ) / ROWS;
-        }
-        cellSize = Math.floor(Math.min(byWidth, byHeight));
-      } else {
-        const byHeight = (this.height - margin * 2) / ROWS;
-        const byWidth = (this.width - margin * 2) / COLS;
-        cellSize = Math.floor(Math.min(byHeight, byWidth));
-      }
-
+      const sideGutter = Math.max(
+        MIN_FIELD_SIDE_GUTTER,
+        Math.round(this.width * FIELD_SIDE_GUTTER_FACTOR),
+      );
+      const byWidth = (this.width - sideGutter * 2) / COLS;
+      const byHeight = (this.height - verticalMargin * 2) / ROWS;
+      let cellSize = Math.floor(Math.min(byWidth, byHeight));
       cellSize = Math.max(8, cellSize);
       this.cellSize = cellSize;
       this.fieldWidth = COLS * cellSize;
@@ -434,18 +484,7 @@
       this.borderWidth = Math.max(3, Math.round(BORDER_WIDTH * (cellSize / BASE_CELL_SIZE)));
       this.uiScale = Math.max(cellSize / BASE_CELL_SIZE, MIN_UI_SCALE);
       this.fieldX = Math.round((this.width - this.fieldWidth) / 2);
-      this.statsX = this.width - margin;
-
-      if (portrait) {
-        const hudHeight = HUD_DESIGN_HEIGHT * this.uiScale;
-        const totalHeight = hudHeight + gap + this.fieldHeight;
-        const startY = Math.max(margin, Math.round((this.height - totalHeight) / 2));
-        this.statsY = startY;
-        this.fieldY = Math.round(startY + hudHeight + gap);
-      } else {
-        this.statsY = margin;
-        this.fieldY = Math.round((this.height - this.fieldHeight) / 2);
-      }
+      this.fieldY = Math.round((this.height - this.fieldHeight) / 2);
 
       this.updateBlurOverlay();
       this.updateRulesPanelStyle();
@@ -599,13 +638,8 @@
       }
     }
 
-    handleInput() {
-      if (this.input.wasPressed('ArrowLeft')) {
-        this.moveFigure(-1, 0);
-      }
-      if (this.input.wasPressed('ArrowRight')) {
-        this.moveFigure(1, 0);
-      }
+    handleInput(delta) {
+      this.updateHorizontalRepeat(delta);
       if (this.input.wasPressed('ArrowUp')) {
         this.rotateFigure();
       }
@@ -613,6 +647,43 @@
         this.hardDrop();
       }
       this.handleGestures();
+    }
+
+    updateHorizontalRepeat(delta) {
+      const leftDown = this.input.isDown('ArrowLeft');
+      const rightDown = this.input.isDown('ArrowRight');
+      const leftPressed = this.input.wasPressed('ArrowLeft');
+      const rightPressed = this.input.wasPressed('ArrowRight');
+      const pressLeft = leftPressed && !rightDown;
+      const pressRight = rightPressed && !leftDown;
+
+      if (pressLeft || pressRight) {
+        const direction = pressLeft ? -1 : 1;
+        this.moveFigure(direction, 0);
+        this.moveRepeatDirection = direction;
+        this.moveRepeatTimer = MOVE_REPEAT_DELAY;
+        return;
+      }
+
+      const heldDirection = (
+        leftDown && !rightDown ? -1 : (rightDown && !leftDown ? 1 : 0)
+      );
+      if (heldDirection === 0) {
+        this.moveRepeatDirection = 0;
+        this.moveRepeatTimer = 0;
+        return;
+      }
+      if (this.moveRepeatDirection !== heldDirection) {
+        this.moveRepeatDirection = heldDirection;
+        this.moveRepeatTimer = MOVE_REPEAT_DELAY;
+        return;
+      }
+
+      this.moveRepeatTimer -= delta;
+      while (this.moveRepeatTimer <= 0) {
+        this.moveFigure(heldDirection, 0);
+        this.moveRepeatTimer += MOVE_REPEAT_INTERVAL;
+      }
     }
 
     handleGestures() {
@@ -1018,7 +1089,7 @@
       if (this.figure) {
         this.figureAge += delta;
       }
-      this.handleInput();
+      this.handleInput(delta);
 
       const frequency = window.Catendog.tickRates[this.level];
       const tickInterval = 1 / frequency;
@@ -1113,7 +1184,6 @@
 
       this.drawFieldBorder(ctx);
       this.renderRowNumbers();
-      this.renderHudLayer();
     }
 
     ensureBaseScene() {
@@ -1123,7 +1193,6 @@
       this.ensureBackgroundLayer();
       this.ensureSprites();
       this.ensureRowNumberLayers();
-      this.ensureHudLayer();
 
       const layer = document.createElement('canvas');
       layer.width = Math.max(1, Math.round(this.width * this.dpr));
@@ -1164,15 +1233,6 @@
           rowLayers.right.height,
         );
       }
-
-      const region = this.hudRegion;
-      layerCtx.drawImage(
-        this.hudLayer,
-        region.x,
-        region.y,
-        region.width,
-        region.height,
-      );
 
       this.baseSceneLayer = layer;
       this.baseSceneDirty = false;
@@ -1610,110 +1670,6 @@
         }
       }
       ctx.globalAlpha = 1;
-    }
-
-    getStatsEntries() {
-      const { colors } = window.Catendog;
-      const { uiScale } = this;
-      const fontFamily = 'system-ui, sans-serif';
-      const labelSize = 18 * uiScale;
-      const labelFont = `600 ${labelSize}px ${fontFamily}`;
-      const scoreFont = `700 ${48 * uiScale}px ${fontFamily}`;
-      const valueFont = `700 ${32 * uiScale}px ${fontFamily}`;
-
-      return [
-        { text: 'ОЧКИ', font: labelFont, color: colors.textMuted, offsetY: 0 },
-        { text: String(this.score), font: scoreFont, color: colors.score, offsetY: 22 * uiScale },
-        { text: 'ФИГУРЫ', font: labelFont, color: colors.textMuted, offsetY: 90 * uiScale },
-        { text: String(this.totalFigures), font: valueFont, color: colors.figures, offsetY: 112 * uiScale },
-        { text: 'РЯДЫ', font: labelFont, color: colors.textMuted, offsetY: 162 * uiScale },
-        { text: String(this.totalClearedRows), font: valueFont, color: colors.clearedRows, offsetY: 184 * uiScale },
-        { text: 'УРОВЕНЬ', font: labelFont, color: colors.textMuted, offsetY: 234 * uiScale },
-        { text: String(this.level), font: valueFont, color: colors.level, offsetY: 256 * uiScale },
-      ];
-    }
-
-    drawStats(ctx, offsetX = 0, offsetY = 0) {
-      const baseX = this.statsX + offsetX;
-      const baseY = this.statsY + offsetY;
-
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      for (const entry of this.getStatsEntries()) {
-        ctx.font = entry.font;
-        ctx.fillStyle = entry.color;
-        ctx.fillText(entry.text, baseX, baseY + entry.offsetY);
-      }
-    }
-
-    ensureHudLayer() {
-      const entries = this.getStatsEntries();
-      const key = [
-        this.statsX,
-        this.statsY,
-        this.uiScale,
-        this.dpr,
-        this.width,
-        this.height,
-        ...entries.map(
-          (entry) => `${entry.text}\u0001${entry.font}\u0001${entry.color}\u0001${entry.offsetY}`,
-        ),
-      ].join('|');
-      if (this.hudLayer && this.hudLayerKey === key) {
-        return;
-      }
-
-      let maxWidth = 0;
-      for (const entry of entries) {
-        this.ctx.font = entry.font;
-        const width = this.ctx.measureText(entry.text).width;
-        if (width > maxWidth) {
-          maxWidth = width;
-        }
-      }
-
-      const pad = Math.ceil(4 * this.uiScale);
-      const regionLeft = Math.max(0, Math.floor(this.statsX - maxWidth - pad));
-      const regionTop = Math.max(0, Math.floor(this.statsY - pad));
-      const regionRight = Math.min(this.width, Math.ceil(this.statsX + pad));
-      const regionBottom = Math.min(
-        this.height,
-        Math.ceil(this.statsY + HUD_DESIGN_HEIGHT * this.uiScale + pad),
-      );
-      const regionWidth = Math.max(1, regionRight - regionLeft);
-      const regionHeight = Math.max(1, regionBottom - regionTop);
-
-      const layer = document.createElement('canvas');
-      layer.width = Math.max(1, Math.round(regionWidth * this.dpr));
-      layer.height = Math.max(1, Math.round(regionHeight * this.dpr));
-      const layerCtx = layer.getContext('2d');
-      layerCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.drawStats(layerCtx, -regionLeft, -regionTop);
-
-      this.hudLayer = layer;
-      this.hudLayerKey = key;
-      this.hudRegion = {
-        x: regionLeft,
-        y: regionTop,
-        width: regionWidth,
-        height: regionHeight,
-      };
-    }
-
-    renderHudLayer() {
-      this.ensureHudLayer();
-      const region = this.hudRegion;
-      this.ctx.drawImage(
-        this.hudLayer,
-        region.x,
-        region.y,
-        region.width,
-        region.height,
-      );
-    }
-
-    renderStats() {
-      this.drawStats(this.ctx, 0, 0);
     }
   }
 
