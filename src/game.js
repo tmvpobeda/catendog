@@ -147,6 +147,30 @@
       };
       this.handleWindowBlur = () => this.pauseGame();
       this.handlePageHide = () => this.pauseGame();
+      this.handleShortcutKeyDown = (event) => {
+        if (event.repeat || this.rulesOpen) {
+          return;
+        }
+        if (event.code === 'Escape') {
+          if (this.status === STATUSES.PLAYING) {
+            event.preventDefault();
+            this.pauseGame();
+          }
+          return;
+        }
+        if (event.code === 'Space') {
+          if (
+            this.status === STATUSES.PENDING
+            || this.status === STATUSES.FINISHED
+          ) {
+            event.preventDefault();
+            this.startGame();
+          } else if (this.status === STATUSES.PAUSED) {
+            event.preventDefault();
+            this.resumeGame();
+          }
+        }
+      };
 
       this.startButton.addEventListener('click', this.handleStartClick);
       this.pauseButton.addEventListener('click', this.handlePauseClick);
@@ -162,6 +186,7 @@
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
       window.addEventListener('blur', this.handleWindowBlur);
       window.addEventListener('pagehide', this.handlePageHide);
+      window.addEventListener('keydown', this.handleShortcutKeyDown);
       this.resize();
       this.render();
       if (this.status === STATUSES.PLAYING) {
@@ -215,6 +240,7 @@
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       window.removeEventListener('blur', this.handleWindowBlur);
       window.removeEventListener('pagehide', this.handlePageHide);
+      window.removeEventListener('keydown', this.handleShortcutKeyDown);
       this.startButton.removeEventListener('click', this.handleStartClick);
       this.pauseButton.removeEventListener('click', this.handlePauseClick);
       this.resumeButton.removeEventListener('click', this.handleResumeClick);
