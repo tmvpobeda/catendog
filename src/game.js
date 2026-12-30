@@ -22,6 +22,8 @@
   const GESTURE_STEP_FACTOR = 0.7;
   const GESTURE_SWIPE_FACTOR = 1.2;
   const GESTURE_MIN_SWIPE_DISTANCE = 28;
+  const MOVE_REPEAT_DELAY = 0.25;
+  const MOVE_REPEAT_INTERVAL = 0.03;
   const CLEAR_SHRINK_DURATION = 0.14;
   const CLEAR_CLOUD_DURATION = 0.12;
   const CLEAR_FALL_DURATION = 0.12;
@@ -75,6 +77,8 @@
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
       this.pointerGesture = null;
+      this.moveRepeatDirection = 0;
+      this.moveRepeatTimer = 0;
 
       this.startButton = document.getElementById('start-button');
       this.pauseButton = document.getElementById('pause-button');
@@ -367,6 +371,8 @@
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
       this.pointerGesture = null;
+      this.moveRepeatDirection = 0;
+      this.moveRepeatTimer = 0;
       this.invalidateBaseScene();
     }
 
@@ -632,13 +638,8 @@
       }
     }
 
-    handleInput() {
-      if (this.input.wasPressed('ArrowLeft')) {
-        this.moveFigure(-1, 0);
-      }
-      if (this.input.wasPressed('ArrowRight')) {
-        this.moveFigure(1, 0);
-      }
+    handleInput(delta) {
+      this.updateHorizontalRepeat(delta);
       if (this.input.wasPressed('ArrowUp')) {
         this.rotateFigure();
       }
@@ -646,6 +647,43 @@
         this.hardDrop();
       }
       this.handleGestures();
+    }
+
+    updateHorizontalRepeat(delta) {
+      const leftDown = this.input.isDown('ArrowLeft');
+      const rightDown = this.input.isDown('ArrowRight');
+      const leftPressed = this.input.wasPressed('ArrowLeft');
+      const rightPressed = this.input.wasPressed('ArrowRight');
+      const pressLeft = leftPressed && !rightDown;
+      const pressRight = rightPressed && !leftDown;
+
+      if (pressLeft || pressRight) {
+        const direction = pressLeft ? -1 : 1;
+        this.moveFigure(direction, 0);
+        this.moveRepeatDirection = direction;
+        this.moveRepeatTimer = MOVE_REPEAT_DELAY;
+        return;
+      }
+
+      const heldDirection = (
+        leftDown && !rightDown ? -1 : (rightDown && !leftDown ? 1 : 0)
+      );
+      if (heldDirection === 0) {
+        this.moveRepeatDirection = 0;
+        this.moveRepeatTimer = 0;
+        return;
+      }
+      if (this.moveRepeatDirection !== heldDirection) {
+        this.moveRepeatDirection = heldDirection;
+        this.moveRepeatTimer = MOVE_REPEAT_DELAY;
+        return;
+      }
+
+      this.moveRepeatTimer -= delta;
+      while (this.moveRepeatTimer <= 0) {
+        this.moveFigure(heldDirection, 0);
+        this.moveRepeatTimer += MOVE_REPEAT_INTERVAL;
+      }
     }
 
     handleGestures() {
@@ -1051,7 +1089,7 @@
       if (this.figure) {
         this.figureAge += delta;
       }
-      this.handleInput();
+      this.handleInput(delta);
 
       const frequency = window.Catendog.tickRates[this.level];
       const tickInterval = 1 / frequency;
