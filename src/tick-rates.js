@@ -11,7 +11,21 @@
     9: 3.34,
     10: 5,
   };
+  const HIGH_LEVEL_START = 6;
+  const HIGH_LEVEL_STEP = 4;
+
+  function getTickRate(level) {
+    if (tickRates[level] !== undefined) {
+      return tickRates[level];
+    }
+    if (level < 1) {
+      return tickRates[1];
+    }
+    const frequency = 5 ** ((level - HIGH_LEVEL_START) / HIGH_LEVEL_STEP);
+    return Number(frequency.toFixed(2));
+  }
 
   window.Catendog = window.Catendog || {};
   window.Catendog.tickRates = tickRates;
+  window.Catendog.getTickRate = getTickRate;
 })();

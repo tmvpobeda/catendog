@@ -11,7 +11,6 @@
   const HARD_DROP_SCORE = 1;
   const UNDER_PIN_SCORE = 10;
   const MONOCHROME_ROW_SCORE = 11;
-  const MAX_LEVEL = 10;
   const FIGURES_PER_LEVEL = 10;
   const COLOR_CHANGE_INTERVAL = 4;
   const ACTIVE_CELL_ALPHA = 0.55;
@@ -679,7 +678,7 @@
       if (dropped) {
         this.addScore(HARD_DROP_SCORE);
         const distance = this.figure.row - fromRow;
-        const interval = 1 / window.Catendog.tickRates[this.level];
+        const interval = 1 / window.Catendog.getTickRate(this.level);
         const remaining = Math.max(0.01, interval - this.tickAccumulator);
         const duration = Math.min(
           remaining,
@@ -987,9 +986,7 @@
       if (this.figuresInLevel < this.getLevelFigureGoal()) {
         return;
       }
-      if (this.level < MAX_LEVEL) {
-        this.level += 1;
-      }
+      this.level += 1;
       this.figuresInLevel = 0;
     }
 
@@ -1086,7 +1083,7 @@
         );
         return lerp(this.dropAnimation.fromRow, this.figure.row, progress);
       }
-      const interval = 1 / window.Catendog.tickRates[this.level];
+      const interval = 1 / window.Catendog.getTickRate(this.level);
       const canFall = this.canPlaceFigure(
         this.figure,
         this.figure.col,
@@ -1301,7 +1298,7 @@
       }
       this.handleInput(delta);
 
-      const frequency = window.Catendog.tickRates[this.level];
+      const frequency = window.Catendog.getTickRate(this.level);
       const tickInterval = 1 / frequency;
       while (this.tickAccumulator >= tickInterval && this.status === STATUSES.PLAYING) {
         this.tickAccumulator -= tickInterval;
