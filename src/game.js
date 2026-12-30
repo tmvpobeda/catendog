@@ -1513,22 +1513,370 @@
     }
 
     drawFieldBorder(ctx) {
-      const { fieldX, fieldY, fieldWidth, fieldHeight, borderWidth } = this;
+      const {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        fieldHeight,
+        borderWidth,
+        cellSize,
+        width,
+        height,
+      } = this;
       const { colors } = window.Catendog;
-      const bottomBorderVisible = this.hasBottomBorder();
-      const wallHeight = fieldHeight + (bottomBorderVisible ? borderWidth : 0);
+      const bottomVisible = this.hasBottomBorder();
+      const rightX = fieldX + fieldWidth;
+      const bottomY = fieldY + fieldHeight;
+      const gap = Math.max(4, Math.round(cellSize * 0.16));
+      const fontSize = Math.max(10, Math.min(20, Math.round(cellSize * 0.45)));
+      const desiredWall = borderWidth + gap + fontSize * 1.8 + 3;
+      const availableSide = Math.max(
+        borderWidth,
+        Math.min(fieldX - 2, width - rightX - 2),
+      );
+      const wallWidth = Math.min(desiredWall, availableSide);
+      const bottomSpace = Math.max(borderWidth, height - bottomY);
+      const bottomThickness = bottomVisible
+        ? Math.min(bottomSpace, Math.max(borderWidth * 2, wallWidth * 0.45))
+        : 0;
+      const bottomOuter = bottomY + bottomThickness;
+      const amp = Math.max(
+        0.8,
+        Math.min(wallWidth * 0.07, cellSize * 0.08),
+      );
+      const phaseScale = 1 / Math.max(1, cellSize);
+
+      const edgeWave = (y, offset) => {
+        const phase = (y - fieldY) * phaseScale;
+        return (
+          Math.sin(phase * 1.15 + offset) * amp
+          + Math.sin(phase * 2.35 + offset * 1.7) * amp * 0.35
+        );
+      };
+      const leftOuterX = (y) => fieldX - wallWidth + edgeWave(y, 0.6);
+      const rightOuterX = (y) => rightX + wallWidth + edgeWave(y, 2.4);
+      const cornerRadius = bottomVisible
+        ? Math.min(bottomThickness, wallWidth * 0.35)
+        : 0;
+      const sideEndY = bottomVisible ? bottomOuter - cornerRadius : bottomY;
+      const samples = Math.max(
+        12,
+        Math.ceil((sideEndY - fieldY) / Math.max(8, cellSize * 0.5)),
+      );
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(leftOuterX(fieldY), fieldY);
+      for (let index = 1; index <= samples; index += 1) {
+        const y = fieldY + (sideEndY - fieldY) * (index / samples);
+        ctx.lineTo(leftOuterX(y), y);
+      }
+      if (bottomVisible) {
+        const leftCornerX = leftOuterX(sideEndY);
+        ctx.quadraticCurveTo(
+          leftCornerX,
+          bottomOuter,
+          leftCornerX + cornerRadius,
+          bottomOuter,
+        );
+        const rightCornerX = rightOuterX(sideEndY);
+        ctx.lineTo(rightCornerX - cornerRadius, bottomOuter);
+        ctx.quadraticCurveTo(
+          rightCornerX,
+          bottomOuter,
+          rightCornerX,
+          bottomOuter - cornerRadius,
+        );
+      } else {
+        ctx.lineTo(rightOuterX(bottomY), bottomY);
+      }
+      for (let index = samples; index >= 0; index -= 1) {
+        const y = fieldY + (sideEndY - fieldY) * (index / samples);
+        ctx.lineTo(rightOuterX(y), y);
+      }
+      ctx.closePath();
+      ctx.moveTo(fieldX, fieldY);
+      ctx.lineTo(fieldX, bottomY);
+      ctx.lineTo(rightX, bottomY);
+      ctx.lineTo(rightX, fieldY);
+      ctx.closePath();
+      ctx.clip('evenodd');
 
       ctx.fillStyle = colors.border;
-      ctx.fillRect(fieldX - borderWidth, fieldY, borderWidth, wallHeight);
-      ctx.fillRect(fieldX + fieldWidth, fieldY, borderWidth, wallHeight);
-      if (bottomBorderVisible) {
-        ctx.fillRect(
-          fieldX - borderWidth,
-          fieldY + fieldHeight,
-          fieldWidth + borderWidth * 2,
-          borderWidth,
+      ctx.fillRect(0, fieldY, width, bottomOuter - fieldY);
+
+      const leftGradient = ctx.createLinearGradient(
+        fieldX - wallWidth,
+        0,
+        fieldX,
+        0,
+      );
+      leftGradient.addColorStop(0, colors.bagShadow);
+      leftGradient.addColorStop(0.2, colors.border);
+      leftGradient.addColorStop(0.62, colors.bagHighlight);
+      leftGradient.addColorStop(0.88, colors.border);
+      leftGradient.addColorStop(1, colors.bagShadow);
+      ctx.fillStyle = leftGradient;
+      ctx.fillRect(0, fieldY, fieldX, bottomOuter - fieldY);
+
+      const rightGradient = ctx.createLinearGradient(
+        rightX,
+        0,
+        rightX + wallWidth,
+        0,
+      );
+      rightGradient.addColorStop(0, colors.bagShadow);
+      rightGradient.addColorStop(0.12, colors.border);
+      rightGradient.addColorStop(0.38, colors.bagHighlight);
+      rightGradient.addColorStop(0.8, colors.border);
+      rightGradient.addColorStop(1, colors.bagShadow);
+      ctx.fillStyle = rightGradient;
+      ctx.fillRect(rightX, fieldY, wallWidth, bottomOuter - fieldY);
+
+      if (bottomVisible) {
+        const bottomGradient = ctx.createLinearGradient(
+          0,
+          bottomY,
+          0,
+          bottomOuter,
         );
+        bottomGradient.addColorStop(0, colors.bagShadow);
+        bottomGradient.addColorStop(0.14, colors.border);
+        bottomGradient.addColorStop(0.45, colors.bagHighlight);
+        bottomGradient.addColorStop(1, colors.bagShadow);
+        ctx.fillStyle = bottomGradient;
+        ctx.fillRect(0, bottomY, width, bottomThickness);
       }
+
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1, cellSize * 0.045);
+      const foldCount = 5;
+      for (let index = 0; index < foldCount; index += 1) {
+        const t = (index + 0.5) / foldCount;
+        const foldY = fieldY + fieldHeight * t;
+        const bend = Math.sin(index * 1.9 + 0.4) * cellSize * 0.12;
+
+        const leftInner = fieldX - wallWidth * 0.15;
+        const leftOuter = fieldX - wallWidth * 0.82 + edgeWave(foldY, 0.6);
+        ctx.strokeStyle = colors.bagShadow;
+        ctx.globalAlpha = 0.32;
+        ctx.beginPath();
+        ctx.moveTo(leftInner, foldY + bend);
+        ctx.quadraticCurveTo(
+          (leftInner + leftOuter) / 2,
+          foldY - bend * 0.8,
+          leftOuter,
+          foldY + bend * 0.4,
+        );
+        ctx.stroke();
+
+        const rightInner = rightX + wallWidth * 0.15;
+        const rightOuter = rightX + wallWidth * 0.82 + edgeWave(foldY, 2.4);
+        ctx.beginPath();
+        ctx.moveTo(rightInner, foldY - bend);
+        ctx.quadraticCurveTo(
+          (rightInner + rightOuter) / 2,
+          foldY + bend * 0.8,
+          rightOuter,
+          foldY - bend * 0.4,
+        );
+        ctx.stroke();
+      }
+
+      if (bottomVisible) {
+        ctx.strokeStyle = colors.bagShadow;
+        ctx.globalAlpha = 0.3;
+        const bottomFolds = 4;
+        for (let index = 0; index < bottomFolds; index += 1) {
+          const t = (index + 0.5) / bottomFolds;
+          const foldX = fieldX + fieldWidth * t;
+          const bend = Math.sin(index * 2.1 + 0.7) * cellSize * 0.1;
+          ctx.beginPath();
+          ctx.moveTo(foldX + bend, bottomY + bottomThickness * 0.15);
+          ctx.quadraticCurveTo(
+            foldX - bend,
+            bottomY + bottomThickness * 0.55,
+            foldX + bend * 0.4,
+            bottomY + bottomThickness * 0.88,
+          );
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      this.drawBagRope(ctx, {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        leftTopX: leftOuterX(fieldY),
+        rightTopX: rightOuterX(fieldY),
+        cellSize,
+      });
+    }
+
+    drawBagRope(ctx, geometry) {
+      const {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        leftTopX,
+        rightTopX,
+        cellSize,
+      } = geometry;
+      const { colors } = window.Catendog;
+      const ropeWidth = Math.max(2, cellSize * 0.13);
+      const ropeY = Math.max(
+        ropeWidth / 2 + 0.8,
+        fieldY - ropeWidth * 0.4,
+      );
+      const left = leftTopX;
+      const right = rightTopX;
+      const midX = fieldX + fieldWidth / 2;
+      const sag = ropeWidth * 0.35;
+      const controlY = ropeY + sag;
+
+      const pointAt = (t) => {
+        const mt = 1 - t;
+        return {
+          x: mt * mt * left + 2 * mt * t * midX + t * t * right,
+          y: mt * mt * ropeY + 2 * mt * t * controlY + t * t * ropeY,
+          dx: 2 * mt * (midX - left) + 2 * t * (right - midX),
+          dy: 2 * mt * (controlY - ropeY) + 2 * t * (ropeY - controlY),
+        };
+      };
+
+      const traceRope = () => {
+        ctx.beginPath();
+        ctx.moveTo(left, ropeY);
+        ctx.quadraticCurveTo(midX, controlY, right, ropeY);
+      };
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = colors.bagRopeShadow;
+      ctx.lineWidth = ropeWidth * 1.22;
+      traceRope();
+      ctx.stroke();
+
+      const ropeGradient = ctx.createLinearGradient(
+        0,
+        ropeY - ropeWidth * 0.6,
+        0,
+        ropeY + ropeWidth * 0.6 + sag,
+      );
+      ropeGradient.addColorStop(0, colors.bagRopeHighlight);
+      ropeGradient.addColorStop(0.45, colors.bagRope);
+      ropeGradient.addColorStop(1, colors.bagRopeShadow);
+      ctx.strokeStyle = ropeGradient;
+      ctx.lineWidth = ropeWidth;
+      traceRope();
+      ctx.stroke();
+
+      const twistCount = Math.max(
+        10,
+        Math.floor((right - left) / (ropeWidth * 1.6)),
+      );
+      ctx.strokeStyle = colors.bagRopeShadow;
+      ctx.lineWidth = Math.max(0.8, ropeWidth * 0.22);
+      ctx.globalAlpha = 0.72;
+      for (let index = 1; index < twistCount; index += 1) {
+        const point = pointAt(index / twistCount);
+        const tangentLength = Math.hypot(point.dx, point.dy) || 1;
+        const tangentX = point.dx / tangentLength;
+        const tangentY = point.dy / tangentLength;
+        const normalX = -tangentY;
+        const normalY = tangentX;
+        const tilt = 0.45;
+        const twistX = normalX * Math.cos(tilt) + tangentX * Math.sin(tilt);
+        const twistY = normalY * Math.cos(tilt) + tangentY * Math.sin(tilt);
+        const half = ropeWidth * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(point.x - twistX * half, point.y - twistY * half);
+        ctx.lineTo(point.x + twistX * half, point.y + twistY * half);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      const knotPoint = pointAt(0.22);
+      const knotX = knotPoint.x;
+      const knotY = knotPoint.y;
+      const strokeLoop = (side) => {
+        const traceLoop = () => {
+          ctx.beginPath();
+          ctx.moveTo(knotX, knotY);
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.3,
+            knotY - cellSize * 0.26,
+            knotX + side * cellSize * 0.72,
+            knotY - cellSize * 0.22,
+            knotX + side * cellSize * 0.62,
+            knotY - cellSize * 0.02,
+          );
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.72,
+            knotY + cellSize * 0.18,
+            knotX + side * cellSize * 0.3,
+            knotY + cellSize * 0.16,
+            knotX,
+            knotY,
+          );
+        };
+        ctx.strokeStyle = colors.bagRopeShadow;
+        ctx.lineWidth = ropeWidth * 0.9 + 0.7;
+        traceLoop();
+        ctx.stroke();
+        ctx.strokeStyle = colors.bagRope;
+        ctx.lineWidth = ropeWidth * 0.9;
+        traceLoop();
+        ctx.stroke();
+      };
+      strokeLoop(-1);
+      strokeLoop(1);
+
+      for (const side of [-1, 1]) {
+        const traceTail = () => {
+          ctx.beginPath();
+          ctx.moveTo(knotX, knotY);
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.18,
+            knotY + cellSize * 0.12,
+            knotX + side * cellSize * 0.32,
+            knotY + cellSize * 0.16,
+            knotX + side * cellSize * 0.5,
+            knotY + cellSize * 0.08,
+          );
+        };
+        ctx.strokeStyle = colors.bagRopeShadow;
+        ctx.lineWidth = ropeWidth * 0.75 + 0.6;
+        traceTail();
+        ctx.stroke();
+        ctx.strokeStyle = colors.bagRope;
+        ctx.lineWidth = ropeWidth * 0.75;
+        traceTail();
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(knotX, knotY, ropeWidth * 0.82, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bagRopeShadow;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(knotX, knotY, ropeWidth * 0.58, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bagRope;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(
+        knotX - ropeWidth * 0.18,
+        knotY - ropeWidth * 0.2,
+        ropeWidth * 0.22,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = colors.bagRopeHighlight;
+      ctx.fill();
+      ctx.restore();
     }
 
     getFigureBounds() {
