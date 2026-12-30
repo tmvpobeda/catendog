@@ -11,7 +11,6 @@
   const HARD_DROP_SCORE = 1;
   const UNDER_PIN_SCORE = 10;
   const MONOCHROME_ROW_SCORE = 11;
-  const MAX_LEVEL = 10;
   const FIGURES_PER_LEVEL = 10;
   const COLOR_CHANGE_INTERVAL = 4;
   const ACTIVE_CELL_ALPHA = 0.55;
@@ -31,6 +30,16 @@
   const CLEAR_MIN_SCALE = 0.1;
   const FIELD_SHIFT_INTERVAL = 4;
   const FIELD_SHIFT_ANIM_DURATION = 0.22;
+  const SANTA_SPAWN_CHANCE = 1 / 20;
+  const SANTA_RANGE_VERTICAL = 3;
+  const SANTA_RANGE_HORIZONTAL = 8;
+  const SANTA_MAX_DISTANCE = Math.hypot(
+    SANTA_RANGE_VERTICAL,
+    SANTA_RANGE_HORIZONTAL,
+  );
+  const SANTA_WAVE_DELAY = 0.03;
+  const SANTA_CELL_DURATION = 0.28;
+  const SANTA_EFFECT_TAIL = 0.14;
   const MAX_DPR = 2;
   const COLS = 11;
   const ROWS = 20;
@@ -49,6 +58,13 @@
 
   function lerp(from, to, progress) {
     return from + (to - from) * progress;
+  }
+
+  function easeOutBack(progress) {
+    const clamped = Math.min(1, Math.max(0, progress));
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * (clamped - 1) ** 3 + c1 * (clamped - 1) ** 2;
   }
 
   class Game {
@@ -76,6 +92,7 @@
       this.dropAnimation = null;
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
+      this.santaAnimation = null;
       this.pointerGesture = null;
       this.moveRepeatDirection = 0;
       this.moveRepeatTimer = 0;
@@ -91,6 +108,14 @@
       this.rowsValue = document.getElementById('stat-rows');
       this.figuresValue = document.getElementById('stat-figures');
       this.controlsElement = this.rulesButton.parentElement;
+      this.animationSlot = document.querySelector('.animation-slot');
+      this.headerImages = {};
+      for (const image of document.querySelectorAll('.animation-slot .triangle-image')) {
+        const type = image.dataset.cellType;
+        if (type) {
+          this.headerImages[type] = image;
+        }
+      }
       this.rulesOpen = false;
       this.statusBeforeRules = null;
 
@@ -117,6 +142,7 @@
 
       this.redSprite = null;
       this.yellowSprite = null;
+      this.santaSprite = null;
       this.spritePixelSize = 0;
       this.backgroundLayer = null;
       this.backgroundLayerKey = '';
@@ -147,6 +173,30 @@
       };
       this.handleWindowBlur = () => this.pauseGame();
       this.handlePageHide = () => this.pauseGame();
+      this.handleShortcutKeyDown = (event) => {
+        if (event.repeat || this.rulesOpen) {
+          return;
+        }
+        if (event.code === 'Escape') {
+          if (this.status === STATUSES.PLAYING) {
+            event.preventDefault();
+            this.pauseGame();
+          }
+          return;
+        }
+        if (event.code === 'Space') {
+          if (
+            this.status === STATUSES.PENDING
+            || this.status === STATUSES.FINISHED
+          ) {
+            event.preventDefault();
+            this.startGame();
+          } else if (this.status === STATUSES.PAUSED) {
+            event.preventDefault();
+            this.resumeGame();
+          }
+        }
+      };
 
       this.startButton.addEventListener('click', this.handleStartClick);
       this.pauseButton.addEventListener('click', this.handlePauseClick);
@@ -162,6 +212,7 @@
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
       window.addEventListener('blur', this.handleWindowBlur);
       window.addEventListener('pagehide', this.handlePageHide);
+      window.addEventListener('keydown', this.handleShortcutKeyDown);
       this.resize();
       this.render();
       if (this.status === STATUSES.PLAYING) {
@@ -215,6 +266,7 @@
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
       window.removeEventListener('blur', this.handleWindowBlur);
       window.removeEventListener('pagehide', this.handlePageHide);
+      window.removeEventListener('keydown', this.handleShortcutKeyDown);
       this.startButton.removeEventListener('click', this.handleStartClick);
       this.pauseButton.removeEventListener('click', this.handlePauseClick);
       this.resumeButton.removeEventListener('click', this.handleResumeClick);
@@ -228,6 +280,7 @@
     invalidateSprites() {
       this.redSprite = null;
       this.yellowSprite = null;
+      this.santaSprite = null;
       this.spritePixelSize = 0;
     }
 
@@ -290,6 +343,7 @@
       if (
         this.redSprite
         && this.yellowSprite
+        && this.santaSprite
         && this.spritePixelSize === pixelSize
       ) {
         return;
@@ -297,13 +351,17 @@
       const { COLOR_TYPES } = window.Catendog;
       const redImage = this.cellImages[COLOR_TYPES.RED];
       const yellowImage = this.cellImages[COLOR_TYPES.YELLOW];
+      const santaImage = this.cellImages[COLOR_TYPES.SANTA];
       if (
         !redImage
         || !yellowImage
+        || !santaImage
         || !redImage.complete
         || redImage.naturalWidth <= 0
         || !yellowImage.complete
         || yellowImage.naturalWidth <= 0
+        || !santaImage.complete
+        || santaImage.naturalWidth <= 0
       ) {
         return;
       }
@@ -316,6 +374,7 @@
       };
       this.redSprite = makeSprite(redImage);
       this.yellowSprite = makeSprite(yellowImage);
+      this.santaSprite = makeSprite(santaImage);
       this.spritePixelSize = pixelSize;
     }
 
@@ -370,6 +429,7 @@
       this.dropAnimation = null;
       this.clearAnimation = null;
       this.fieldShiftAnimation = null;
+      this.santaAnimation = null;
       this.pointerGesture = null;
       this.moveRepeatDirection = 0;
       this.moveRepeatTimer = 0;
@@ -512,9 +572,11 @@
     }
 
     spawnFigure() {
-      const figure = window.Catendog.createFigure({
-        colorAlgorithm: this.colorAlgorithm,
-      });
+      const figure = Math.random() < SANTA_SPAWN_CHANCE
+        ? window.Catendog.createSantaFigure()
+        : window.Catendog.createFigure({
+          colorAlgorithm: this.colorAlgorithm,
+        });
       const minX = Math.min(...figure.cells.map((cell) => cell.x));
       const maxX = Math.max(...figure.cells.map((cell) => cell.x));
       const minY = Math.min(...figure.cells.map((cell) => cell.y));
@@ -535,7 +597,29 @@
       this.dropAnimation = null;
       this.pointerGesture = null;
       this.lastFigureBounds = null;
+      this.triggerHeaderBounce(figure.cells[0].color);
       return true;
+    }
+
+    triggerHeaderBounce(cellType) {
+      const target = this.headerImages[cellType];
+      if (!target) {
+        return;
+      }
+      for (const image of Object.values(this.headerImages)) {
+        image.classList.remove('is-bouncing');
+      }
+      void target.offsetWidth;
+      target.classList.add('is-bouncing');
+    }
+
+    triggerHeaderSpin() {
+      if (!this.animationSlot) {
+        return;
+      }
+      this.animationSlot.classList.remove('is-spinning');
+      void this.animationSlot.offsetWidth;
+      this.animationSlot.classList.add('is-spinning');
     }
 
     canPlaceFigure(figure, col, row) {
@@ -624,7 +708,7 @@
       if (dropped) {
         this.addScore(HARD_DROP_SCORE);
         const distance = this.figure.row - fromRow;
-        const interval = 1 / window.Catendog.tickRates[this.level];
+        const interval = 1 / window.Catendog.getTickRate(this.level);
         const remaining = Math.max(0.01, interval - this.tickAccumulator);
         const duration = Math.min(
           remaining,
@@ -767,10 +851,156 @@
       if (this.isUnderPinned(figure)) {
         this.addScore(UNDER_PIN_SCORE);
       }
-      for (const cell of figure.cells) {
-        this.board[figure.row + cell.y][figure.col + cell.x] = cell.color;
+      const placedCells = figure.cells.map((cell) => ({
+        row: figure.row + cell.y,
+        col: figure.col + cell.x,
+        color: cell.color,
+      }));
+      for (const cell of placedCells) {
+        this.board[cell.row][cell.col] = cell.color;
       }
       this.figure = null;
+      const santaTriggers = this.findSantaTriggers(placedCells);
+      if (santaTriggers.length > 0 && this.startSantaAnimation(santaTriggers)) {
+        this.invalidateBaseScene();
+        return;
+      }
+      this.resolveLockedFigure();
+      this.registerFixedFigure();
+      this.invalidateBaseScene();
+      if (this.status === STATUSES.PLAYING && !this.clearAnimation) {
+        this.afterFigureResolved();
+      }
+    }
+
+    findSantaTriggers(placedCells) {
+      const { COLOR_TYPES } = window.Catendog;
+      const triggers = [];
+      for (const cell of placedCells) {
+        if (cell.color === COLOR_TYPES.SANTA) {
+          continue;
+        }
+        const santaRow = cell.row + 1;
+        if (santaRow >= ROWS) {
+          continue;
+        }
+        if (this.board[santaRow][cell.col] === COLOR_TYPES.SANTA) {
+          triggers.push({ row: santaRow, col: cell.col, color: cell.color });
+        }
+      }
+      return triggers;
+    }
+
+    startSantaAnimation(triggers) {
+      const { COLOR_TYPES } = window.Catendog;
+      const conversions = [];
+      const conversionByKey = new Map();
+      const origins = [];
+      const originSeen = new Set();
+      const queue = [];
+      let maxDelay = 0;
+
+      const addOrigin = (row, col, color, delay) => {
+        const key = `${row}:${col}`;
+        if (originSeen.has(key)) {
+          return;
+        }
+        originSeen.add(key);
+        const origin = { row, col, color, delay };
+        origins.push(origin);
+        queue.push(origin);
+      };
+
+      for (const trigger of triggers) {
+        addOrigin(trigger.row, trigger.col, trigger.color, 0);
+      }
+
+      for (let index = 0; index < queue.length; index += 1) {
+        const origin = queue[index];
+        for (let dr = -SANTA_RANGE_VERTICAL; dr <= SANTA_RANGE_VERTICAL; dr += 1) {
+          for (let dc = -SANTA_RANGE_HORIZONTAL; dc <= SANTA_RANGE_HORIZONTAL; dc += 1) {
+            const row = origin.row + dr;
+            const col = origin.col + dc;
+            if (row < 0 || row >= ROWS || col < 0 || col >= COLS) {
+              continue;
+            }
+            const type = this.board[row][col];
+            if (
+              type !== COLOR_TYPES.RED
+              && type !== COLOR_TYPES.YELLOW
+              && type !== COLOR_TYPES.SANTA
+            ) {
+              continue;
+            }
+            const distance = Math.hypot(dr, dc);
+            const delay = origin.delay + distance * SANTA_WAVE_DELAY;
+            if (type === COLOR_TYPES.SANTA) {
+              addOrigin(row, col, origin.color, delay);
+            }
+            if (type === origin.color) {
+              continue;
+            }
+            const key = `${row}:${col}`;
+            if (conversionByKey.has(key)) {
+              continue;
+            }
+            const conversion = {
+              row,
+              col,
+              from: type,
+              to: origin.color,
+              delay,
+              sparkles: Array.from({ length: 3 }, (_, sparkleIndex) => ({
+                angle: Math.random() * Math.PI * 2,
+                reach: 0.45 + Math.random() * 0.55,
+                size: 0.06 + Math.random() * 0.07,
+                shape: sparkleIndex % 2,
+              })),
+            };
+            conversions.push(conversion);
+            conversionByKey.set(key, conversion);
+            if (delay > maxDelay) {
+              maxDelay = delay;
+            }
+          }
+        }
+      }
+      if (conversions.length === 0) {
+        return false;
+      }
+      let duration = maxDelay + SANTA_CELL_DURATION + SANTA_EFFECT_TAIL;
+      const originEffectDuration = (
+        SANTA_MAX_DISTANCE * SANTA_WAVE_DELAY
+        + SANTA_CELL_DURATION
+        + SANTA_EFFECT_TAIL
+      );
+      for (const origin of origins) {
+        const originEnd = origin.delay + originEffectDuration;
+        if (originEnd > duration) {
+          duration = originEnd;
+        }
+      }
+      this.santaAnimation = {
+        conversions,
+        conversionByKey,
+        origins,
+        elapsed: 0,
+        duration,
+      };
+      return true;
+    }
+
+    updateSantaAnimation(delta) {
+      this.santaAnimation.elapsed += delta;
+      if (this.santaAnimation.elapsed < this.santaAnimation.duration) {
+        return;
+      }
+      const { conversions } = this.santaAnimation;
+      for (const conversion of conversions) {
+        this.board[conversion.row][conversion.col] = conversion.to;
+      }
+      this.santaAnimation = null;
+      this.invalidateBaseScene();
       this.resolveLockedFigure();
       this.registerFixedFigure();
       this.invalidateBaseScene();
@@ -786,9 +1016,7 @@
       if (this.figuresInLevel < this.getLevelFigureGoal()) {
         return;
       }
-      if (this.level < MAX_LEVEL) {
-        this.level += 1;
-      }
+      this.level += 1;
       this.figuresInLevel = 0;
     }
 
@@ -824,10 +1052,13 @@
     }
 
     tryChangeRowColor() {
+      const { COLOR_TYPES } = window.Catendog;
       const fullRows = [];
       for (let row = ROWS - 1; row >= 0; row -= 1) {
         const cells = this.board[row];
-        if (cells.every((cell) => cell !== null)) {
+        if (
+          cells.every((cell) => cell !== null && cell !== COLOR_TYPES.SANTA)
+        ) {
           fullRows.push(row);
         }
       }
@@ -836,7 +1067,6 @@
       }
 
       const rowIndex = fullRows[Math.floor(Math.random() * fullRows.length)];
-      const { COLOR_TYPES } = window.Catendog;
       const row = this.board[rowIndex];
       const redCount = row.filter((cell) => cell === COLOR_TYPES.RED).length;
       const yellowCount = row.length - redCount;
@@ -883,7 +1113,7 @@
         );
         return lerp(this.dropAnimation.fromRow, this.figure.row, progress);
       }
-      const interval = 1 / window.Catendog.tickRates[this.level];
+      const interval = 1 / window.Catendog.getTickRate(this.level);
       const canFall = this.canPlaceFigure(
         this.figure,
         this.figure.col,
@@ -922,13 +1152,16 @@
     }
 
     resolveLockedFigure() {
+      const { COLOR_TYPES } = window.Catendog;
       const clearedRows = [];
       let rawScore = 0;
       for (let row = 0; row < ROWS; row += 1) {
         const rowCells = this.board[row];
         const firstCell = rowCells[0];
         const isFullMonochrome = (
-          firstCell !== null && rowCells.every((cell) => cell === firstCell)
+          firstCell !== null
+          && firstCell !== COLOR_TYPES.SANTA
+          && rowCells.every((cell) => cell === firstCell)
         );
         if (!isFullMonochrome) {
           continue;
@@ -964,6 +1197,7 @@
           + CLEAR_FALL_DURATION
         ),
       };
+      this.triggerHeaderSpin();
     }
 
     updateClearAnimation(delta) {
@@ -1076,6 +1310,10 @@
       if (this.status !== STATUSES.PLAYING) {
         return;
       }
+      if (this.santaAnimation) {
+        this.updateSantaAnimation(delta);
+        return;
+      }
       if (this.clearAnimation) {
         this.updateClearAnimation(delta);
         return;
@@ -1091,7 +1329,7 @@
       }
       this.handleInput(delta);
 
-      const frequency = window.Catendog.tickRates[this.level];
+      const frequency = window.Catendog.getTickRate(this.level);
       const tickInterval = 1 / frequency;
       while (this.tickAccumulator >= tickInterval && this.status === STATUSES.PLAYING) {
         this.tickAccumulator -= tickInterval;
@@ -1101,7 +1339,7 @@
     }
 
     render() {
-      if (this.clearAnimation || this.fieldShiftAnimation) {
+      if (this.clearAnimation || this.fieldShiftAnimation || this.santaAnimation) {
         this.renderDynamicScene();
         this.lastFigureBounds = null;
         return;
@@ -1148,6 +1386,7 @@
       ctx.rect(fieldX, fieldY, fieldWidth, fieldHeight);
       ctx.clip();
 
+      const santaAnimation = this.santaAnimation;
       const fieldShiftOffset = this.getFieldShiftOffset();
       for (let row = 0; row < board.length; row += 1) {
         if (this.clearAnimation && this.clearAnimation.rowSet.has(row)) {
@@ -1159,6 +1398,17 @@
           const type = board[row][col];
           if (type === null) {
             continue;
+          }
+          if (santaAnimation) {
+            const conversion = santaAnimation.conversionByKey.get(`${row}:${col}`);
+            if (conversion) {
+              this.renderSantaConversionCell(
+                ctx,
+                conversion,
+                santaAnimation.elapsed,
+              );
+              continue;
+            }
           }
           this.drawCellTo(ctx, col, row + fallOffset, type, true);
         }
@@ -1177,6 +1427,10 @@
             this.drawCellTo(ctx, col, hiddenOffset, type, true);
           }
         }
+      }
+
+      if (santaAnimation) {
+        this.renderSantaEffect(ctx, santaAnimation);
       }
 
       this.drawActiveFigure(ctx);
@@ -1259,22 +1513,370 @@
     }
 
     drawFieldBorder(ctx) {
-      const { fieldX, fieldY, fieldWidth, fieldHeight, borderWidth } = this;
+      const {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        fieldHeight,
+        borderWidth,
+        cellSize,
+        width,
+        height,
+      } = this;
       const { colors } = window.Catendog;
-      const bottomBorderVisible = this.hasBottomBorder();
-      const wallHeight = fieldHeight + (bottomBorderVisible ? borderWidth : 0);
+      const bottomVisible = this.hasBottomBorder();
+      const rightX = fieldX + fieldWidth;
+      const bottomY = fieldY + fieldHeight;
+      const gap = Math.max(4, Math.round(cellSize * 0.16));
+      const fontSize = Math.max(10, Math.min(20, Math.round(cellSize * 0.45)));
+      const desiredWall = borderWidth + gap + fontSize * 1.8 + 3;
+      const availableSide = Math.max(
+        borderWidth,
+        Math.min(fieldX - 2, width - rightX - 2),
+      );
+      const wallWidth = Math.min(desiredWall, availableSide);
+      const bottomSpace = Math.max(borderWidth, height - bottomY);
+      const bottomThickness = bottomVisible
+        ? Math.min(bottomSpace, Math.max(borderWidth * 2, wallWidth * 0.45))
+        : 0;
+      const bottomOuter = bottomY + bottomThickness;
+      const amp = Math.max(
+        0.8,
+        Math.min(wallWidth * 0.07, cellSize * 0.08),
+      );
+      const phaseScale = 1 / Math.max(1, cellSize);
+
+      const edgeWave = (y, offset) => {
+        const phase = (y - fieldY) * phaseScale;
+        return (
+          Math.sin(phase * 1.15 + offset) * amp
+          + Math.sin(phase * 2.35 + offset * 1.7) * amp * 0.35
+        );
+      };
+      const leftOuterX = (y) => fieldX - wallWidth + edgeWave(y, 0.6);
+      const rightOuterX = (y) => rightX + wallWidth + edgeWave(y, 2.4);
+      const cornerRadius = bottomVisible
+        ? Math.min(bottomThickness, wallWidth * 0.35)
+        : 0;
+      const sideEndY = bottomVisible ? bottomOuter - cornerRadius : bottomY;
+      const samples = Math.max(
+        12,
+        Math.ceil((sideEndY - fieldY) / Math.max(8, cellSize * 0.5)),
+      );
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(leftOuterX(fieldY), fieldY);
+      for (let index = 1; index <= samples; index += 1) {
+        const y = fieldY + (sideEndY - fieldY) * (index / samples);
+        ctx.lineTo(leftOuterX(y), y);
+      }
+      if (bottomVisible) {
+        const leftCornerX = leftOuterX(sideEndY);
+        ctx.quadraticCurveTo(
+          leftCornerX,
+          bottomOuter,
+          leftCornerX + cornerRadius,
+          bottomOuter,
+        );
+        const rightCornerX = rightOuterX(sideEndY);
+        ctx.lineTo(rightCornerX - cornerRadius, bottomOuter);
+        ctx.quadraticCurveTo(
+          rightCornerX,
+          bottomOuter,
+          rightCornerX,
+          bottomOuter - cornerRadius,
+        );
+      } else {
+        ctx.lineTo(rightOuterX(bottomY), bottomY);
+      }
+      for (let index = samples; index >= 0; index -= 1) {
+        const y = fieldY + (sideEndY - fieldY) * (index / samples);
+        ctx.lineTo(rightOuterX(y), y);
+      }
+      ctx.closePath();
+      ctx.moveTo(fieldX, fieldY);
+      ctx.lineTo(fieldX, bottomY);
+      ctx.lineTo(rightX, bottomY);
+      ctx.lineTo(rightX, fieldY);
+      ctx.closePath();
+      ctx.clip('evenodd');
 
       ctx.fillStyle = colors.border;
-      ctx.fillRect(fieldX - borderWidth, fieldY, borderWidth, wallHeight);
-      ctx.fillRect(fieldX + fieldWidth, fieldY, borderWidth, wallHeight);
-      if (bottomBorderVisible) {
-        ctx.fillRect(
-          fieldX - borderWidth,
-          fieldY + fieldHeight,
-          fieldWidth + borderWidth * 2,
-          borderWidth,
+      ctx.fillRect(0, fieldY, width, bottomOuter - fieldY);
+
+      const leftGradient = ctx.createLinearGradient(
+        fieldX - wallWidth,
+        0,
+        fieldX,
+        0,
+      );
+      leftGradient.addColorStop(0, colors.bagShadow);
+      leftGradient.addColorStop(0.2, colors.border);
+      leftGradient.addColorStop(0.62, colors.bagHighlight);
+      leftGradient.addColorStop(0.88, colors.border);
+      leftGradient.addColorStop(1, colors.bagShadow);
+      ctx.fillStyle = leftGradient;
+      ctx.fillRect(0, fieldY, fieldX, bottomOuter - fieldY);
+
+      const rightGradient = ctx.createLinearGradient(
+        rightX,
+        0,
+        rightX + wallWidth,
+        0,
+      );
+      rightGradient.addColorStop(0, colors.bagShadow);
+      rightGradient.addColorStop(0.12, colors.border);
+      rightGradient.addColorStop(0.38, colors.bagHighlight);
+      rightGradient.addColorStop(0.8, colors.border);
+      rightGradient.addColorStop(1, colors.bagShadow);
+      ctx.fillStyle = rightGradient;
+      ctx.fillRect(rightX, fieldY, wallWidth, bottomOuter - fieldY);
+
+      if (bottomVisible) {
+        const bottomGradient = ctx.createLinearGradient(
+          0,
+          bottomY,
+          0,
+          bottomOuter,
         );
+        bottomGradient.addColorStop(0, colors.bagShadow);
+        bottomGradient.addColorStop(0.14, colors.border);
+        bottomGradient.addColorStop(0.45, colors.bagHighlight);
+        bottomGradient.addColorStop(1, colors.bagShadow);
+        ctx.fillStyle = bottomGradient;
+        ctx.fillRect(0, bottomY, width, bottomThickness);
       }
+
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1, cellSize * 0.045);
+      const foldCount = 5;
+      for (let index = 0; index < foldCount; index += 1) {
+        const t = (index + 0.5) / foldCount;
+        const foldY = fieldY + fieldHeight * t;
+        const bend = Math.sin(index * 1.9 + 0.4) * cellSize * 0.12;
+
+        const leftInner = fieldX - wallWidth * 0.15;
+        const leftOuter = fieldX - wallWidth * 0.82 + edgeWave(foldY, 0.6);
+        ctx.strokeStyle = colors.bagShadow;
+        ctx.globalAlpha = 0.32;
+        ctx.beginPath();
+        ctx.moveTo(leftInner, foldY + bend);
+        ctx.quadraticCurveTo(
+          (leftInner + leftOuter) / 2,
+          foldY - bend * 0.8,
+          leftOuter,
+          foldY + bend * 0.4,
+        );
+        ctx.stroke();
+
+        const rightInner = rightX + wallWidth * 0.15;
+        const rightOuter = rightX + wallWidth * 0.82 + edgeWave(foldY, 2.4);
+        ctx.beginPath();
+        ctx.moveTo(rightInner, foldY - bend);
+        ctx.quadraticCurveTo(
+          (rightInner + rightOuter) / 2,
+          foldY + bend * 0.8,
+          rightOuter,
+          foldY - bend * 0.4,
+        );
+        ctx.stroke();
+      }
+
+      if (bottomVisible) {
+        ctx.strokeStyle = colors.bagShadow;
+        ctx.globalAlpha = 0.3;
+        const bottomFolds = 4;
+        for (let index = 0; index < bottomFolds; index += 1) {
+          const t = (index + 0.5) / bottomFolds;
+          const foldX = fieldX + fieldWidth * t;
+          const bend = Math.sin(index * 2.1 + 0.7) * cellSize * 0.1;
+          ctx.beginPath();
+          ctx.moveTo(foldX + bend, bottomY + bottomThickness * 0.15);
+          ctx.quadraticCurveTo(
+            foldX - bend,
+            bottomY + bottomThickness * 0.55,
+            foldX + bend * 0.4,
+            bottomY + bottomThickness * 0.88,
+          );
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      this.drawBagRope(ctx, {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        leftTopX: leftOuterX(fieldY),
+        rightTopX: rightOuterX(fieldY),
+        cellSize,
+      });
+    }
+
+    drawBagRope(ctx, geometry) {
+      const {
+        fieldX,
+        fieldY,
+        fieldWidth,
+        leftTopX,
+        rightTopX,
+        cellSize,
+      } = geometry;
+      const { colors } = window.Catendog;
+      const ropeWidth = Math.max(2, cellSize * 0.13);
+      const ropeY = Math.max(
+        ropeWidth / 2 + 0.8,
+        fieldY - ropeWidth * 0.4,
+      );
+      const left = leftTopX;
+      const right = rightTopX;
+      const midX = fieldX + fieldWidth / 2;
+      const sag = ropeWidth * 0.35;
+      const controlY = ropeY + sag;
+
+      const pointAt = (t) => {
+        const mt = 1 - t;
+        return {
+          x: mt * mt * left + 2 * mt * t * midX + t * t * right,
+          y: mt * mt * ropeY + 2 * mt * t * controlY + t * t * ropeY,
+          dx: 2 * mt * (midX - left) + 2 * t * (right - midX),
+          dy: 2 * mt * (controlY - ropeY) + 2 * t * (ropeY - controlY),
+        };
+      };
+
+      const traceRope = () => {
+        ctx.beginPath();
+        ctx.moveTo(left, ropeY);
+        ctx.quadraticCurveTo(midX, controlY, right, ropeY);
+      };
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.strokeStyle = colors.bagRopeShadow;
+      ctx.lineWidth = ropeWidth * 1.22;
+      traceRope();
+      ctx.stroke();
+
+      const ropeGradient = ctx.createLinearGradient(
+        0,
+        ropeY - ropeWidth * 0.6,
+        0,
+        ropeY + ropeWidth * 0.6 + sag,
+      );
+      ropeGradient.addColorStop(0, colors.bagRopeHighlight);
+      ropeGradient.addColorStop(0.45, colors.bagRope);
+      ropeGradient.addColorStop(1, colors.bagRopeShadow);
+      ctx.strokeStyle = ropeGradient;
+      ctx.lineWidth = ropeWidth;
+      traceRope();
+      ctx.stroke();
+
+      const twistCount = Math.max(
+        10,
+        Math.floor((right - left) / (ropeWidth * 1.6)),
+      );
+      ctx.strokeStyle = colors.bagRopeShadow;
+      ctx.lineWidth = Math.max(0.8, ropeWidth * 0.22);
+      ctx.globalAlpha = 0.72;
+      for (let index = 1; index < twistCount; index += 1) {
+        const point = pointAt(index / twistCount);
+        const tangentLength = Math.hypot(point.dx, point.dy) || 1;
+        const tangentX = point.dx / tangentLength;
+        const tangentY = point.dy / tangentLength;
+        const normalX = -tangentY;
+        const normalY = tangentX;
+        const tilt = 0.45;
+        const twistX = normalX * Math.cos(tilt) + tangentX * Math.sin(tilt);
+        const twistY = normalY * Math.cos(tilt) + tangentY * Math.sin(tilt);
+        const half = ropeWidth * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(point.x - twistX * half, point.y - twistY * half);
+        ctx.lineTo(point.x + twistX * half, point.y + twistY * half);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      const knotPoint = pointAt(0.22);
+      const knotX = knotPoint.x;
+      const knotY = knotPoint.y;
+      const strokeLoop = (side) => {
+        const traceLoop = () => {
+          ctx.beginPath();
+          ctx.moveTo(knotX, knotY);
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.3,
+            knotY - cellSize * 0.26,
+            knotX + side * cellSize * 0.72,
+            knotY - cellSize * 0.22,
+            knotX + side * cellSize * 0.62,
+            knotY - cellSize * 0.02,
+          );
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.72,
+            knotY + cellSize * 0.18,
+            knotX + side * cellSize * 0.3,
+            knotY + cellSize * 0.16,
+            knotX,
+            knotY,
+          );
+        };
+        ctx.strokeStyle = colors.bagRopeShadow;
+        ctx.lineWidth = ropeWidth * 0.9 + 0.7;
+        traceLoop();
+        ctx.stroke();
+        ctx.strokeStyle = colors.bagRope;
+        ctx.lineWidth = ropeWidth * 0.9;
+        traceLoop();
+        ctx.stroke();
+      };
+      strokeLoop(-1);
+      strokeLoop(1);
+
+      for (const side of [-1, 1]) {
+        const traceTail = () => {
+          ctx.beginPath();
+          ctx.moveTo(knotX, knotY);
+          ctx.bezierCurveTo(
+            knotX + side * cellSize * 0.18,
+            knotY + cellSize * 0.12,
+            knotX + side * cellSize * 0.32,
+            knotY + cellSize * 0.16,
+            knotX + side * cellSize * 0.5,
+            knotY + cellSize * 0.08,
+          );
+        };
+        ctx.strokeStyle = colors.bagRopeShadow;
+        ctx.lineWidth = ropeWidth * 0.75 + 0.6;
+        traceTail();
+        ctx.stroke();
+        ctx.strokeStyle = colors.bagRope;
+        ctx.lineWidth = ropeWidth * 0.75;
+        traceTail();
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(knotX, knotY, ropeWidth * 0.82, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bagRopeShadow;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(knotX, knotY, ropeWidth * 0.58, 0, Math.PI * 2);
+      ctx.fillStyle = colors.bagRope;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(
+        knotX - ropeWidth * 0.18,
+        knotY - ropeWidth * 0.2,
+        ropeWidth * 0.22,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = colors.bagRopeHighlight;
+      ctx.fill();
+      ctx.restore();
     }
 
     getFigureBounds() {
@@ -1641,33 +2243,166 @@
       ctx.fill();
     }
 
+    renderSantaConversionCell(ctx, conversion, elapsed) {
+      const { fieldX, fieldY, cellSize } = this;
+      const { colors } = window.Catendog;
+      const local = Math.min(
+        1,
+        Math.max(0, (elapsed - conversion.delay) / SANTA_CELL_DURATION),
+      );
+      if (local <= 0) {
+        this.drawCellTo(ctx, conversion.col, conversion.row, conversion.from, true);
+        return;
+      }
+      if (local >= 1) {
+        this.drawCellTo(ctx, conversion.col, conversion.row, conversion.to, true);
+        return;
+      }
+
+      const eased = easeOutCubic(local);
+      const centerX = fieldX + (conversion.col + 0.5) * cellSize;
+      const centerY = fieldY + (conversion.row + 0.5) * cellSize;
+
+      ctx.save();
+      ctx.globalAlpha = (1 - eased) * 0.6;
+      ctx.fillStyle = colors.santaMagic;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, cellSize * (0.2 + eased * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      this.drawCellTo(
+        ctx,
+        conversion.col,
+        conversion.row,
+        conversion.from,
+        true,
+        1 - eased * 0.55,
+        1 - eased,
+      );
+      this.drawCellTo(
+        ctx,
+        conversion.col,
+        conversion.row,
+        conversion.to,
+        true,
+        0.45 + easeOutBack(eased) * 0.55,
+        eased,
+      );
+
+      for (const sparkle of conversion.sparkles) {
+        const distance = cellSize * (0.1 + sparkle.reach * eased);
+        const x = centerX + Math.cos(sparkle.angle) * distance;
+        const y = centerY + Math.sin(sparkle.angle) * distance;
+        const radius = cellSize * sparkle.size * (1 - eased * 0.45);
+        const alpha = Math.max(0, (1 - local) * 1.4);
+        this.drawSparkle(ctx, x, y, radius, sparkle.shape, alpha);
+      }
+    }
+
+    renderSantaEffect(ctx, animation) {
+      const { fieldX, fieldY, cellSize } = this;
+      const { colors } = window.Catendog;
+      const waveDuration = SANTA_MAX_DISTANCE * SANTA_WAVE_DELAY;
+      const originDuration = (
+        waveDuration + SANTA_CELL_DURATION + SANTA_EFFECT_TAIL
+      );
+      for (const origin of animation.origins) {
+        const localElapsed = animation.elapsed - origin.delay;
+        if (localElapsed < 0) {
+          continue;
+        }
+        const ringProgress = easeOutCubic(
+          Math.min(1, localElapsed / waveDuration),
+        );
+        const fade = Math.max(0, 1 - localElapsed / originDuration);
+        const centerX = fieldX + (origin.col + 0.5) * cellSize;
+        const centerY = fieldY + (origin.row + 0.5) * cellSize;
+
+        ctx.save();
+        ctx.globalAlpha = fade * 0.55;
+        ctx.fillStyle = colors.santaMagic;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, cellSize * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const ringRadius = cellSize * (0.45 + ringProgress * SANTA_MAX_DISTANCE);
+        ctx.save();
+        ctx.globalAlpha = fade * 0.75;
+        ctx.strokeStyle = colors.santaMagic;
+        ctx.lineWidth = Math.max(1.5, cellSize * 0.07);
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, ringRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    drawSparkle(ctx, x, y, radius, shape, alpha) {
+      if (radius <= 0 || alpha <= 0) {
+        return;
+      }
+      const { colors } = window.Catendog;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = colors.santaSparkle;
+      ctx.fillStyle = colors.santaSparkle;
+      ctx.lineCap = 'round';
+      if (shape === 0) {
+        ctx.lineWidth = Math.max(1, radius * 0.32);
+        ctx.beginPath();
+        for (let index = 0; index < 6; index += 1) {
+          const angle = (Math.PI / 3) * index;
+          ctx.moveTo(x, y);
+          ctx.lineTo(
+            x + Math.cos(angle) * radius,
+            y + Math.sin(angle) * radius,
+          );
+        }
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     drawCell(col, row, type, locked = false, scale = 1) {
       this.drawCellTo(this.ctx, col, row, type, locked, scale);
     }
 
-    drawCellTo(ctx, col, row, type, locked = false, scale = 1) {
+    drawCellTo(ctx, col, row, type, locked = false, scale = 1, alpha = 1) {
       const { fieldX, fieldY, cellSize } = this;
       const { colors, cellImages, COLOR_TYPES } = window.Catendog;
       const isRed = type === COLOR_TYPES.RED;
+      const isSanta = type === COLOR_TYPES.SANTA;
       const size = cellSize * scale;
       if (size <= 0) {
         return;
       }
       const x = fieldX + (col + 0.5) * cellSize - size / 2;
       const y = fieldY + (row + 0.5) * cellSize - size / 2;
-      const sprite = isRed ? this.redSprite : this.yellowSprite;
+      const sprite = isSanta
+        ? this.santaSprite
+        : (isRed ? this.redSprite : this.yellowSprite);
+      const image = cellImages[type];
+      let fallbackColor = colors.cellYellow;
+      if (isRed) {
+        fallbackColor = colors.cellRed;
+      } else if (isSanta) {
+        fallbackColor = colors.cellSanta;
+      }
 
-      ctx.globalAlpha = locked ? 1 : ACTIVE_CELL_ALPHA;
+      ctx.globalAlpha = (locked ? 1 : ACTIVE_CELL_ALPHA) * alpha;
       if (sprite) {
         ctx.drawImage(sprite, x, y, size, size);
+      } else if (image && image.complete && image.naturalWidth > 0) {
+        ctx.drawImage(image, x, y, size, size);
       } else {
-        const image = isRed ? cellImages.red : cellImages.yellow;
-        if (image.complete && image.naturalWidth > 0) {
-          ctx.drawImage(image, x, y, size, size);
-        } else {
-          ctx.fillStyle = isRed ? colors.cellRed : colors.cellYellow;
-          ctx.fillRect(x, y, size, size);
-        }
+        ctx.fillStyle = fallbackColor;
+        ctx.fillRect(x, y, size, size);
       }
       ctx.globalAlpha = 1;
     }

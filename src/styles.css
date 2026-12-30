@@ -58,9 +58,85 @@ body {
 }
 
 .animation-slot {
+  position: relative;
   width: calc(var(--header-height) - 2 * var(--header-pad));
   aspect-ratio: 1 / 1;
   justify-self: center;
+  transform-origin: 50% 48.87%;
+}
+
+.animation-slot.is-spinning {
+  animation: header-triangle-spin 0.65s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes header-triangle-spin {
+  0% {
+    transform: rotate(0deg) scale(1);
+    filter: brightness(1) drop-shadow(0 0 0 transparent);
+  }
+
+  25% {
+    transform: rotate(90deg) scale(1.16);
+  }
+
+  50% {
+    transform: rotate(180deg) scale(1.24);
+    filter: brightness(1.18) drop-shadow(0 0 8px var(--button-border));
+  }
+
+  75% {
+    transform: rotate(270deg) scale(1.1);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1);
+    filter: brightness(1) drop-shadow(0 0 0 transparent);
+  }
+}
+
+.triangle-image {
+  position: absolute;
+  width: 36%;
+  height: 36%;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.triangle-top {
+  left: 50%;
+  top: 20%;
+}
+
+.triangle-left {
+  left: 25%;
+  top: 63.3%;
+}
+
+.triangle-right {
+  left: 75%;
+  top: 63.3%;
+}
+
+.triangle-image.is-bouncing {
+  animation: header-cell-bounce 0.34s ease-out;
+}
+
+@keyframes header-cell-bounce {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  35% {
+    transform: translate(-50%, -68%) scale(1.08);
+  }
+
+  65% {
+    transform: translate(-50%, -45%) scale(0.98);
+  }
 }
 
 .achievements-block {
