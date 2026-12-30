@@ -2,6 +2,7 @@
   const COLOR_TYPES = {
     RED: 'red',
     YELLOW: 'yellow',
+    SANTA: 'santa',
   };
 
   const colorAlgorithms = {
@@ -54,8 +55,18 @@
     };
   }
 
+  function createSantaFigure() {
+    return {
+      shapeKey: 'santa',
+      cells: [{ x: 0, y: 0, color: COLOR_TYPES.SANTA }],
+      col: 0,
+      row: 0,
+    };
+  }
+
   window.Catendog = window.Catendog || {};
   window.Catendog.COLOR_TYPES = COLOR_TYPES;
   window.Catendog.colorAlgorithms = colorAlgorithms;
   window.Catendog.createFigure = createFigure;
+  window.Catendog.createSantaFigure = createSantaFigure;
 })();
