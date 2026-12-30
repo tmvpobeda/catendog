@@ -108,6 +108,14 @@
       this.rowsValue = document.getElementById('stat-rows');
       this.figuresValue = document.getElementById('stat-figures');
       this.controlsElement = this.rulesButton.parentElement;
+      this.animationSlot = document.querySelector('.animation-slot');
+      this.headerImages = {};
+      for (const image of document.querySelectorAll('.animation-slot .triangle-image')) {
+        const type = image.dataset.cellType;
+        if (type) {
+          this.headerImages[type] = image;
+        }
+      }
       this.rulesOpen = false;
       this.statusBeforeRules = null;
 
@@ -589,7 +597,29 @@
       this.dropAnimation = null;
       this.pointerGesture = null;
       this.lastFigureBounds = null;
+      this.triggerHeaderBounce(figure.cells[0].color);
       return true;
+    }
+
+    triggerHeaderBounce(cellType) {
+      const target = this.headerImages[cellType];
+      if (!target) {
+        return;
+      }
+      for (const image of Object.values(this.headerImages)) {
+        image.classList.remove('is-bouncing');
+      }
+      void target.offsetWidth;
+      target.classList.add('is-bouncing');
+    }
+
+    triggerHeaderSpin() {
+      if (!this.animationSlot) {
+        return;
+      }
+      this.animationSlot.classList.remove('is-spinning');
+      void this.animationSlot.offsetWidth;
+      this.animationSlot.classList.add('is-spinning');
     }
 
     canPlaceFigure(figure, col, row) {
@@ -1167,6 +1197,7 @@
           + CLEAR_FALL_DURATION
         ),
       };
+      this.triggerHeaderSpin();
     }
 
     updateClearAnimation(delta) {
