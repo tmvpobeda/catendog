@@ -9,6 +9,12 @@
   rootStyle.setProperty('--pause-overlay', colors.pauseOverlay);
   rootStyle.setProperty('--rules-bg', colors.rulesBackground);
   rootStyle.setProperty('--rules-text', colors.rulesText);
+  rootStyle.setProperty('--app-bg', colors.background);
+  rootStyle.setProperty('--text-muted', colors.textMuted);
+  rootStyle.setProperty('--score-color', colors.score);
+  rootStyle.setProperty('--figures-color', colors.figures);
+  rootStyle.setProperty('--rows-color', colors.clearedRows);
+  rootStyle.setProperty('--level-color', colors.level);
 
   const canvas = document.getElementById('game-canvas');
   const game = new Game(canvas);

@@ -8,15 +8,41 @@
 </head>
 <body>
   <main class="game-shell">
-    <canvas id="game-canvas" aria-label="Игровое поле"></canvas>
-    <div id="field-blur" class="field-blur" hidden></div>
-    <div class="game-controls">
-      <button id="start-button" class="game-button" type="button">Начать игру</button>
-      <button id="pause-button" class="game-button" type="button" hidden>Пауза</button>
-      <button id="resume-button" class="game-button" type="button" hidden>Продолжить игру</button>
-      <button id="rules-button" class="game-button" type="button">Правила</button>
-    </div>
-    <section id="rules-panel" class="rules-panel" tabindex="0" aria-label="Правила игры" hidden>
+    <header class="game-header">
+      <div class="game-controls controls-block">
+        <button id="start-button" class="game-button" type="button">Начать игру</button>
+        <button id="pause-button" class="game-button" type="button" hidden>Пауза</button>
+        <button id="resume-button" class="game-button" type="button" hidden>Продолжить игру</button>
+        <button id="rules-button" class="game-button" type="button">Правила</button>
+      </div>
+      <div class="animation-slot" aria-hidden="true"></div>
+      <div class="achievements-block">
+        <div class="achievements-column">
+          <div class="achievement">
+            <span class="achievement-label">ОЧКИ</span>
+            <span class="achievement-value achievement-score" id="stat-score">0</span>
+          </div>
+          <div class="achievement">
+            <span class="achievement-label">УРОВЕНЬ</span>
+            <span class="achievement-value achievement-level" id="stat-level">1</span>
+          </div>
+        </div>
+        <div class="achievements-column">
+          <div class="achievement">
+            <span class="achievement-label">РЯДЫ</span>
+            <span class="achievement-value achievement-rows" id="stat-rows">0</span>
+          </div>
+          <div class="achievement">
+            <span class="achievement-label">ФИГУРЫ</span>
+            <span class="achievement-value achievement-figures" id="stat-figures">0</span>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="field-block">
+      <canvas id="game-canvas" aria-label="Игровое поле"></canvas>
+      <div id="field-blur" class="field-blur" hidden></div>
+      <section id="rules-panel" class="rules-panel" tabindex="0" aria-label="Правила игры" hidden>
       <h2>Правила игры</h2>
       <p>Цель игры — ставить фигурки в стакан 11 клеток в ширину и 20 в высоту так, чтобы он не заполнился доверху. Новая фигурка всегда появляется сверху. Если для неё уже нет места, игра заканчивается.</p>
       <h3>Картинки на клетках</h3>
@@ -56,7 +82,8 @@
       </ul>
       <h3>Уровень</h3>
       <p>На 1-м уровне нужно закрепить 10 фигур, чтобы перейти на 2-й. На 2-м уровне — 20 фигур, на 3-м — 30 и так далее. Уровень не может быть выше 10-го. Чем выше уровень, тем быстрее опускаются фигурки.</p>
-    </section>
+      </section>
+    </div>
   </main>
   <script defer src="src/colors.js"></script>
   <script defer src="src/shapes.js"></script>
